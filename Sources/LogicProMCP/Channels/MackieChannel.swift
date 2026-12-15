@@ -251,13 +251,23 @@ actor MackieChannel: Channel {
             return .error("Slot \(slot) of track \(track) already holds \(current); choose an empty slot")
         }
         var offered: [String] = []
-        for _ in 0..<800 {
+        var quiet = 0   // turns in a row that changed nothing: Logic drops some, the list end drops all
+        var repeats = 0
+        for _ in 0..<1500 {
             let before = await surface.state
             await surface.turn(strip: strip, ticks: 1)
-            guard await surface.waitForRow(1, changedFrom: before.row(1), timeout: .milliseconds(800)) else { break }
-            guard let shown = MCU.changedText(from: before.row(1), to: await surface.state.row(1)),
-                  !shown.isEmpty, shown != "--", shown != offered.last else { break }
-            offered.append(shown)
+            guard await surface.waitForRow(1, changedFrom: before.row(1), timeout: .milliseconds(700)),
+                  let shown = MCU.changedText(from: before.row(1), to: await surface.state.row(1)),
+                  !shown.isEmpty else {
+                quiet += 1
+                if quiet >= 4 { break }
+                continue
+            }
+            quiet = 0
+            if shown == "--" { break }  // back at the start of the list
+            repeats = shown == offered.last ? repeats + 1 : 0
+            if repeats >= 4 { break }
+            if repeats == 0 { offered.append(shown) }
             if MCU.sameName(shown, name) {
                 let pushed = await surface.state.lcdRevision
                 await surface.press(MCU.StripButton.vpot.note(strip: strip))
