@@ -69,6 +69,9 @@ Accessibility (AX), AppleScript, CGEvent, CoreMIDI, OSC, and **MackieControl** (
   pushing the V-Pot inserts. Pushing a filled slot opens its parameters: names on the top row
   may run over two cells ("Frequen"+"cy"), values on the bottom row of the strip that turns it.
   ParEQ test: Gain +3.0 dB and Frequency 200 Hz set exactly.
+- Parameter names are Logic's own short forms, per plug-in (Compressor page 1: CirTyp, Thrs,
+  Ratio, Attack, Rel, AutRel, MakeUp, AutGai). `MCU.matchName` accepts the full name when the
+  short one is its letters in order from the first letter; if two fit it refuses and lists them.
 - Logic's list order seen so far: Parametric EQ, Low Pass, High Pass, Low Shelving EQ, High
   Shelving EQ, Chorus, Flanger, Tape Delay, Echo, ... Fuzz-Wah, "Envelop…" (name cut off), DeEsser, Pitch
   Shifter, Ensemble, AutoFilter, Bitcrusher, Distortion, Overdrive, EnVerb ... (Compressor is
@@ -76,12 +79,11 @@ Accessibility (AX), AppleScript, CGEvent, CoreMIDI, OSC, and **MackieControl** (
 
 ## Open items
 1. **insert_plugin scan** stopped early on the real list; latest fix (`ca93b61`) keeps going past
-   dropped turns and repeated names. Not yet tested. Test: `insert_plugin {track: 0, slot: 1,
-   name: "Compressor"}` on Kick In.
+   dropped turns and repeated names. Tested 15 Dec 2026: inserted "Compressor (m/m)" on Kick In slot 1.
 2. **Parameter paging** past 8 parameters is untested; `set_param` tries channel_right, down,
    right and keeps the one that changes the page. Note: bank_right in plug-in edit banked the
-   tracks instead. Test with the Compressor: `params`, then `set_param {param: "Threshold",
-   value: -18}`.
+   tracks instead. Threshold is on page 1 (set to -18 dB and verified, 15 Dec 2026), so paging is still untested;
+   try a page-2 Compressor parameter such as Knee.
 3. Fader scale on the surface (0..1 of travel) is not yet compared with Logic's dB readout.
 4. Project state when these notes were written: unsaved "Untitled", 160 BPM, 10 audio tracks
    Kick In, Kick Out, Snare Top, Snare Bottom, Hi-Hat, Tom 1, Tom 2, Floor Tom, OH L (pan -64),

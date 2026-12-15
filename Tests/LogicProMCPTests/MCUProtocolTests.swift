@@ -89,6 +89,28 @@ final class MCUProtocolTests: XCTestCase {
         XCTAssertEqual(MCU.bankOffset(stripNames: lastBank, trackNames: tracks), 4)
     }
 
+    func testParameterNamesMatchLogicsShortForms() {
+        // The Compressor's first page as Logic 13 shows it on the surface.
+        let page = ["CirTyp", "Thrs", "Ratio", "Attack", "Rel", "AutRel", "MakeUp", "AutGai"]
+        XCTAssertEqual(MCU.matchName("Threshold", among: page), .found(1))
+        XCTAssertEqual(MCU.matchName("Thrs", among: page), .found(1))
+        XCTAssertEqual(MCU.matchName("Circuit Type", among: page), .found(0))
+        XCTAssertEqual(MCU.matchName("Release", among: page), .found(4))
+        XCTAssertEqual(MCU.matchName("Auto Release", among: page), .found(5))
+        XCTAssertEqual(MCU.matchName("Auto Gain", among: page), .found(7))
+        XCTAssertEqual(MCU.matchName("Make Up", among: page), .found(6))
+        XCTAssertEqual(MCU.matchName("ratio", among: page), .found(2))
+        XCTAssertEqual(MCU.matchName("Knee", among: page), .none)
+        // An exact name wins over a short form that would also fit.
+        XCTAssertEqual(MCU.matchName("Rel", among: ["Rel", "Relatv"]), .found(0))
+        // Two short forms that both fit: refuse rather than guess.
+        XCTAssertEqual(MCU.matchName("Release Time", among: ["Rel", "RelTim"]), .ambiguous(["Rel", "RelTim"]))
+        // The first letter must match.
+        XCTAssertEqual(MCU.matchName("Gain", among: ["AutGai"]), .none)
+        // A cut-off name still counts as the same name.
+        XCTAssertEqual(MCU.matchName("Threshold", among: ["Thresho", "Ratio"]), .found(0))
+    }
+
     func testPluginNamesAndBrowsedText() {
         XCTAssertTrue(MCU.sameName("Compressor (m/s)", "compressor"))
         XCTAssertTrue(MCU.sameName("Parametric EQ (m/m)", "Parametric EQ"))

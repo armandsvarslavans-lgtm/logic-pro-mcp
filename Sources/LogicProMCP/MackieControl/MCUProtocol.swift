@@ -178,6 +178,35 @@ enum MCU {
         return matched == short.count
     }
 
+    enum NameMatch: Equatable, Sendable {
+        case found(Int)
+        case ambiguous([String])
+        case none
+    }
+
+    /// Which of the parameter names a plug-in page shows is the one asked for. Logic shortens
+    /// names to fit the surface, and each plug-in may shorten them its own way ("Thrs" for
+    /// Threshold, "CirTyp" for Circuit Type), so no table of short forms is kept. Tried in order,
+    /// stopping at the first rule that matches anything:
+    /// the same name; the shown name cut short (at least five letters); the shown name built from
+    /// the wanted one's letters in order, starting with its first letter. When a rule matches
+    /// more than one name, the answer is `ambiguous` with those names, rather than a guess.
+    static func matchName(_ wanted: String, among shown: [String]) -> NameMatch {
+        let target = plainName(wanted)
+        guard !target.isEmpty else { return .none }
+        let rules: [(String) -> Bool] = [
+            { plainName($0) == target },
+            { sameName($0, wanted) },
+            { plainName($0).count >= 2 && abbreviates(plainName($0), target) },
+        ]
+        for rule in rules {
+            let hits = shown.indices.filter { rule(shown[$0]) }
+            if hits.count == 1 { return .found(hits[0]) }
+            if hits.count > 1 { return .ambiguous(hits.map { shown[$0] }) }
+        }
+        return .none
+    }
+
     /// Which track the first strip shows, worked out from the names on the top display row.
     /// Nil when no single offset fits every strip.
     /// `allowing` cells may show something else: while a V-Pot is turned, Logic briefly writes the

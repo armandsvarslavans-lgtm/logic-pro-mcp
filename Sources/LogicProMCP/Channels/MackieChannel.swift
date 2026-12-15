@@ -298,8 +298,13 @@ actor MackieChannel: Channel {
             let page = Self.paramPage(state)
             let fresh = page.map(\.name).filter { !seen.contains($0) }
             seen.append(contentsOf: fresh)
-            if let match = page.first(where: { MCU.plainName($0.name) == MCU.plainName(parameter) })
-                ?? page.first(where: { MCU.sameName($0.name, parameter) }) {
+            switch MCU.matchName(parameter, among: page.map(\.name)) {
+            case .ambiguous(let names):
+                return .error("\(parameter) could be any of \(names.joined(separator: ", ")) on this plug-in; give the name as shown")
+            case .none:
+                break
+            case .found(let index):
+                let match = page[index]
                 let label = "\(match.name) (track \(track), slot \(slot))"
                 if let number = MCU.number(in: value), MCU.number(in: match.value) != nil {
                     return await setVPot(strip: match.strip, target: number, label: label)
