@@ -268,6 +268,9 @@ struct MCUSurfaceState: Sendable {
     /// When each LED was last switched on. Logic blinks some LEDs (an armed track's REC) by
     /// switching them on and off itself, so a light seen on recently still counts as lit.
     var lastOn: [UInt8: ContinuousClock.Instant] = [:]
+    var lastOff: [UInt8: ContinuousClock.Instant] = [:]
+    /// LEDs seen switching on again shortly after going off, i.e. blinking.
+    var blinking: [UInt8: ContinuousClock.Instant] = [:]
     static let blinkHold: Duration = .milliseconds(1200)
     var faders = [UInt16](repeating: 0, count: 9)
     var rings = [UInt8](repeating: 0, count: MCU.stripCount)
@@ -284,10 +287,9 @@ struct MCUSurfaceState: Sendable {
         defer { revision &+= 1 }
         switch status & 0xF0 {
         case 0x90 where message.count == 3:
-            leds[message[1]] = message[2]
-            if message[2] > 0 { lastOn[message[1]] = .now }
+            setLED(message[1], message[2])
         case 0x80 where message.count == 3:
-            leds[message[1]] = 0
+            setLED(message[1], 0)
         case 0xE0 where message.count == 3:
             let strip = Int(status & 0x0F)
             if faders.indices.contains(strip) {
@@ -364,16 +366,27 @@ struct MCUSurfaceState: Sendable {
         return Self.text(lcd[start..<start + MCU.lcdWidth])
     }
 
-    /// On, blinking, or switched on within the last blink period.
+    private mutating func setLED(_ note: UInt8, _ velocity: UInt8, at now: ContinuousClock.Instant = .now) {
+        if velocity > 0 {
+            // On again soon after going off: Logic is blinking it (an armed track's REC light).
+            if let off = lastOff[note], now - off < Self.blinkHold { blinking[note] = now }
+            lastOn[note] = now
+        } else if (leds[note] ?? 0) > 0 {
+            lastOff[note] = now
+        }
+        leds[note] = velocity
+    }
+
+    /// On, or blinking: a blinking light is off half the time, which still means "on".
     func isLit(_ note: UInt8, now: ContinuousClock.Instant = .now) -> Bool {
         if (leds[note] ?? 0) > 0 { return true }
-        guard let last = lastOn[note] else { return false }
-        return now - last < Self.blinkHold
+        guard let blink = blinking[note], let off = lastOff[note] else { return false }
+        return now - blink < Self.blinkHold && now - off < Self.blinkHold
     }
 
     var litButtons: [String] {
         let now = ContinuousClock.now
-        return Set(leds.keys).union(lastOn.keys).filter { isLit($0, now: now) }.sorted().map(MCU.name(ofNote:))
+        return leds.keys.filter { isLit($0, now: now) }.sorted().map(MCU.name(ofNote:))
     }
 
     var timecode: String { digits[0...9].reversed().map(MCU.digit).joined() }

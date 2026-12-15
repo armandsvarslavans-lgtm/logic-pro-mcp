@@ -90,9 +90,9 @@ actor MackieChannel: Channel {
             guard let strip = Self.strip(params), let ticks = params["ticks"].flatMap(Int.init), ticks != 0 else {
                 return .error("vpot needs strip (1-8) and ticks (non-zero, + is clockwise)")
             }
-            let before = await surface.state.lcdRevision
+            let before = await surface.state.row(1)
             await surface.turn(strip: strip, ticks: ticks)
-            _ = await surface.waitForDisplay(after: before)
+            _ = await surface.waitForRow(1, changedFrom: before)
             return .success(await stripJSON(strip))
 
         case "surface.set_vpot":
@@ -254,7 +254,7 @@ actor MackieChannel: Channel {
         for _ in 0..<800 {
             let before = await surface.state
             await surface.turn(strip: strip, ticks: 1)
-            guard await surface.waitForDisplay(after: before.lcdRevision, timeout: .milliseconds(500)) else { break }
+            guard await surface.waitForRow(1, changedFrom: before.row(1), timeout: .milliseconds(800)) else { break }
             guard let shown = MCU.changedText(from: before.row(1), to: await surface.state.row(1)),
                   !shown.isEmpty, shown != "--", shown != offered.last else { break }
             offered.append(shown)
@@ -272,9 +272,9 @@ actor MackieChannel: Channel {
         // Leave the slot empty again: the list starts at "--".
         for _ in 0..<20 {
             if await surface.state.cell(row: 1, strip: strip) == "--" { break }
-            let before = await surface.state.lcdRevision
+            let before = await surface.state.row(1)
             await surface.turn(strip: strip, ticks: -63)
-            _ = await surface.waitForDisplay(after: before, timeout: .milliseconds(400))
+            _ = await surface.waitForRow(1, changedFrom: before, timeout: .milliseconds(500))
         }
         return .error("Logic's plug-in list has nothing named \(name). It offered: \(offered.joined(separator: ", "))")
     }
@@ -328,9 +328,9 @@ actor MackieChannel: Channel {
                     return .success(Self.json(["target": label, "value": cell, "exact": true]))
                 }
                 if !seen.contains(cell) { seen.append(cell) }
-                let before = await surface.state.lcdRevision
+                let before = await surface.state.row(1)
                 await surface.turn(strip: strip, ticks: direction)
-                guard await surface.waitForDisplay(after: before, timeout: .milliseconds(400)),
+                guard await surface.waitForRow(1, changedFrom: before, timeout: .milliseconds(500)),
                       await surface.state.span(row: 1, from: strip, cells: 2) != cell else { break }
             }
         }
@@ -414,9 +414,9 @@ actor MackieChannel: Channel {
             if let perTick, perTick > 0 {
                 ticks = direction * min(max(Int((distance / perTick).rounded(.down)), 1), 15)
             }
-            let before = await surface.state.lcdRevision
+            let before = await surface.state.row(1)
             await surface.turn(strip: strip, ticks: ticks)
-            _ = await surface.waitForDisplay(after: before, timeout: .milliseconds(400))
+            _ = await surface.waitForRow(1, changedFrom: before, timeout: .milliseconds(500))
             let after = await surface.state.cell(row: 1, strip: strip)
             if let moved = MCU.number(in: after), moved != current {
                 perTick = abs(moved - current) / Double(abs(ticks))

@@ -31,9 +31,11 @@ final class MCUProtocolTests: XCTestCase {
         XCTAssertEqual(state.fader(1), 1, accuracy: 0.0001)
         XCTAssertEqual(MCU.ring(state.rings[3]), MCU.Ring(position: 6, mode: 0, center: true))
         _ = state.apply([0x90, 0x02, 0x00])
-        XCTAssertTrue(state.isLit(0x02), "a light Logic just blinked off still counts as lit")
+        XCTAssertFalse(state.isLit(0x02), "switched off once is off")
+        _ = state.apply([0x90, 0x02, 0x7F])
+        _ = state.apply([0x90, 0x02, 0x00])
+        XCTAssertTrue(state.isLit(0x02), "on, off, on, off: Logic is blinking it")
         XCTAssertFalse(state.isLit(0x02, now: .now + .seconds(2)))
-        XCTAssertFalse(state.isLit(0x03))
     }
 
     func testParserJoinsSysExSplitAcrossPacketsAndKeepsRunningStatus() {

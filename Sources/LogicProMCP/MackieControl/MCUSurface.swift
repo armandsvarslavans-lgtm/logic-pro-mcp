@@ -135,6 +135,19 @@ actor MCUSurface {
         return changed
     }
 
+    /// Wait until display row `row` differs from `old`, then until it stops changing. Logic writes a
+    /// change in several messages, often the other row first, so waiting for any write is not enough.
+    func waitForRow(_ row: Int, changedFrom old: String, timeout: Duration = .milliseconds(800)) async -> Bool {
+        let changed = await waitFor(timeout) { $0.row(row) != old }
+        var last = state.row(row)
+        for _ in 0..<8 {
+            try? await Task.sleep(for: .milliseconds(50))
+            if state.row(row) == last { break }
+            last = state.row(row)
+        }
+        return changed
+    }
+
     // MARK: Packet bytes
 
     /// All bytes of a packet list. Reads each packet through its pointer: copying a MIDIPacket
