@@ -1,0 +1,96 @@
+# CLAUDE.md — working notes for this fork
+
+Fork of `koltyj/logic-pro-mcp` (MCP server that controls Logic Pro on macOS), owned by
+Armands (`armandsvarslavans-lgtm/logic-pro-mcp`). Goal: do as much as possible in Logic
+**through the MCP server**, with every change read back from Logic, not by screen control.
+
+## Machine
+- Mac with Logic Pro 13.0.1, Swift 6.3.3 from the Command Line Tools (no full Xcode, so
+  **`swift test` cannot run: XCTest is missing**). Build with `swift build -c release`.
+- Audio interface Scarlett 18i20 USB, 44.1 kHz.
+- Installed binary: `/usr/local/bin/LogicProMCP` (installed with sudo by `Scripts/install.sh`).
+  Claude's desktop app starts the server itself.
+
+## Rebuild routine (what has worked)
+1. `cd ~/logic-pro-mcp && git pull && ./Scripts/install.sh` (asks for the sudo password).
+   The script builds for the Mac's own arch when xcbuild is missing and re-signs the binary
+   with `codesign --force --sign - --identifier com.koltyj.logic-pro-mcp`.
+2. System Settings > Privacy & Security > Accessibility: remove `LogicProMCP`, add it again
+   (an ad-hoc signature changes every build and macOS ignores the old grant; a
+   `linker-signed` binary is ignored entirely, which is why the script re-signs).
+3. Restart the client that runs the server (Claude desktop: Cmd+Q and reopen).
+- Idea not yet done: sign with a self-signed code-signing certificate so the
+  Accessibility grant survives rebuilds.
+- The Claude desktop app runs **two copies** of the server at once (one for itself, one for a
+  linked cloud session); `pgrep -fl LogicProMCP` shows both.
+
+## Channels
+Accessibility (AX), AppleScript, CGEvent, CoreMIDI, OSC, and **MackieControl** (added here).
+- The upstream OSC channel sends invented addresses (`/track/N/volume`) that Logic does not
+  understand; do not rely on it.
+- AX works but needs Logic in front for clicks, and multi-track actions depend on selection.
+
+## What this fork added
+- `mixer set_input` / `set_output` (AX; slot text is the button's AXDescription in Logic 13,
+  e.g. "Input 1", "Stereo Out"; narrow strips show "In 10"). A slot change applies to every
+  selected track, so the code selects only the target first.
+- `tracks arm` with `indices` / `use_selection` (AX click with click count; Logic arms the
+  whole selection only for a real-looking click).
+- `navigate menu` (path, `list: true`), `system ax_dump` (part strip/header/window).
+- **`logic_surface`**: the server pretends to be a Mackie Control on its own CoreMIDI port
+  pair **"LogicProMCP Mackie"** (`Sources/LogicProMCP/MackieControl/`, `Channels/MackieChannel.swift`,
+  `Dispatchers/SurfaceDispatcher.swift`). Logic sends display text, LEDs and fader positions
+  back, so results are read from Logic itself with Logic in the background.
+  Commands: status, press, strip, vpot, set_vpot, fader, arm, mute, solo, select, pan, volume,
+  plugins, insert_plugin, params, set_param.
+
+## Mackie surface: facts learned on the real Logic (keep these)
+- Setup: Logic > Control Surfaces > Setup, one Mackie Control with Output and Input Port
+  "LogicProMCP Mackie". **Only one Mackie Control**: several side by side form one wide
+  surface, Logic then will not bank this one and tracks past 8 are unreachable.
+- The port is opened on the first logic_surface command, under a lock file
+  (`$TMPDIR/LogicProMCP-mackie.lock`) so only one server copy owns it; the server only
+  answers Logic's device query (no announcement), and Logic reconnects its existing unit.
+- Handshake: Logic sends device query `F0 00 00 66 14 00 F7`; reply `01`+serial+challenge;
+  Logic replies `02`; confirm with `03`. Display SysEx `12`, offset 0-55 top, 56-111 bottom.
+- Logic **writes the display in pieces, often the other row first**: wait for the row you
+  read to change (`MCUSurface.waitForRow`), not for any write.
+- Logic **blinks an armed track's REC LED** by sending on/off itself; treat on-off-on as lit
+  (`MCUSurfaceState.blinking`). A single recent "on" is not blinking (banking resends LEDs).
+- Top row = 7-char abbreviated track names (KickIn, KicOut, SnrBot, FloTom); the last bank
+  also shows "St Out" and "Master". Turning a V-Pot briefly writes the parameter name over the
+  strip ("Pan"), and mode changes write a message over several cells
+  ("Pan/Surround parameter: Pan"); bank matching waits these out.
+- Pan mode: bottom row shows pan -64..+63, set exactly with set_vpot.
+- Plug-ins: press "plugin" once = all tracks, one insert slot each (assignment "P1");
+  press again = the **selected** track's 8 insert slots on the 8 strips (assignment "PL.",
+  top cells "Ins1Pl".."Ins8Pl"). Turning an empty slot's V-Pot scrolls Logic's plug-in list
+  (internal order, not alphabetical, mono "(m/m)" and stereo "(m/s)" entries; starts at "--"),
+  pushing the V-Pot inserts. Pushing a filled slot opens its parameters: names on the top row
+  may run over two cells ("Frequen"+"cy"), values on the bottom row of the strip that turns it.
+  ParEQ test: Gain +3.0 dB and Frequency 200 Hz set exactly.
+- Logic's list order seen so far: Parametric EQ, Low Pass, High Pass, Low Shelving EQ, High
+  Shelving EQ, Chorus, Flanger, Tape Delay, Echo, ... Fuzz-Wah, "Envelop…" (name cut off), DeEsser, Pitch
+  Shifter, Ensemble, AutoFilter, Bitcrusher, Distortion, Overdrive, EnVerb ... (Compressor is
+  further on; Expander/Microphaser/Phaser/SilverVerb also appear).
+
+## Open items
+1. **insert_plugin scan** stopped early on the real list; latest fix (`ca93b61`) keeps going past
+   dropped turns and repeated names. Not yet tested. Test: `insert_plugin {track: 0, slot: 1,
+   name: "Compressor"}` on Kick In.
+2. **Parameter paging** past 8 parameters is untested; `set_param` tries channel_right, down,
+   right and keeps the one that changes the page. Note: bank_right in plug-in edit banked the
+   tracks instead. Test with the Compressor: `params`, then `set_param {param: "Threshold",
+   value: -18}`.
+3. Fader scale on the surface (0..1 of travel) is not yet compared with Logic's dB readout.
+4. Project state when these notes were written: unsaved "Untitled", 160 BPM, 10 audio tracks
+   Kick In, Kick Out, Snare Top, Snare Bottom, Hi-Hat, Tom 1, Tom 2, Floor Tom, OH L (pan -64),
+   OH R (pan +63), inputs 1-10, all armed. A Parametric EQ (+3 dB at 200 Hz) sits on Snare
+   Top slot 1 from testing; ask before removing.
+
+## Working rules
+- Verify every change against Logic (surface readback, AX, or a screenshot) before calling it
+  done; earlier upstream code reported success without changing anything.
+- Keep pure logic in `MCUProtocol.swift` and give it tests, even though tests cannot run here
+  without Xcode.
+- The user writes in Latvian or English; answer in the language of the message.
