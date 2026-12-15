@@ -17,8 +17,41 @@ actor MackieChannel: Channel {
         its Output Port and Input Port to \(MCUSurface.portName). Then run logic_surface status.
         """
 
-    func start() async throws {
-        try await surface.start()
+    /// The Claude app can run two copies of this server at once. Only one may own the surface
+    /// port, or Logic sees two ports and installs a second Mackie Control. So the port is opened
+    /// on first use, by the copy that is actually being used, under a lock both copies share.
+    private var lockDescriptor: Int32 = -1
+    private static let lockPath = FileManager.default.temporaryDirectory
+        .appendingPathComponent("LogicProMCP-mackie.lock").path
+
+    func start() async throws {}
+
+    /// Open the surface port if this process may own it. Returns an error message otherwise.
+    private func ensureStarted() async -> String? {
+        if await surface.isRunning { return nil }
+        if lockDescriptor < 0 {
+            let descriptor = open(Self.lockPath, O_CREAT | O_RDWR, 0o600)
+            guard descriptor >= 0 else { return "Cannot create the lock file \(Self.lockPath)" }
+            guard flock(descriptor, LOCK_EX | LOCK_NB) == 0 else {
+                close(descriptor)
+                return """
+                    Another copy of the Logic Pro server (pid in \(Self.lockPath)) already owns the \
+                    \(MCUSurface.portName) port. Use logic_surface from the session that started it, or quit it.
+                    """
+            }
+            ftruncate(descriptor, 0)
+            let pid = "\(getpid())\n"
+            _ = pid.withCString { write(descriptor, $0, strlen($0)) }
+            lockDescriptor = descriptor  // held until this process exits
+        }
+        do {
+            try await surface.start()
+        } catch {
+            return "Could not open the \(MCUSurface.portName) MIDI port: \(error)"
+        }
+        // Logic notices the new port, asks what it is and reconnects its Mackie Control for it.
+        _ = await surface.waitFor(.seconds(4)) { $0.connected }
+        return nil
     }
 
     func stop() async {
@@ -26,7 +59,9 @@ actor MackieChannel: Channel {
     }
 
     func healthCheck() async -> ChannelHealth {
-        guard await surface.isRunning else { return .unavailable("Mackie Control ports were not created") }
+        guard await surface.isRunning else {
+            return .healthy(detail: "Port \(MCUSurface.portName) opens on the first logic_surface command")
+        }
         let connected = await surface.state.connected
         return .healthy(detail: connected
             ? "Logic is connected as a Mackie Control on \(MCUSurface.portName)"
@@ -34,6 +69,7 @@ actor MackieChannel: Channel {
     }
 
     func execute(operation: String, params: [String: String]) async -> ChannelResult {
+        if let failure = await ensureStarted() { return .error(failure) }
         if operation == "surface.status" { return .success(await statusJSON()) }
         guard await surface.state.connected else { return .error(Self.notConnected) }
 
