@@ -47,8 +47,8 @@ actor MCUSurface {
                 await self?.receive(chunk)
             }
         }
-        // Announce ourselves; Logic's control surface scan also asks with a device query.
-        send(MCU.hostConnectionQuery(model: MCU.mackieControl))
+        // No unasked announcement: Logic queries the port itself and reconnects the Mackie Control it
+        // already has for this port name, so announcing would only invite it to install another one.
         Log.info("Mackie Control surface ports created: \(Self.portName)", subsystem: "mcu")
     }
 
