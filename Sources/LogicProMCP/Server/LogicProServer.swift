@@ -17,6 +17,7 @@ actor LogicProServer {
     private let appleScriptChannel: AppleScriptChannel
     private let coreMIDIChannel: CoreMIDIChannel
     private let oscChannel: OSCChannel
+    private let mackieChannel: MackieChannel
 
     init() {
         self.server = Server(
@@ -42,6 +43,7 @@ actor LogicProServer {
         self.axChannel = AccessibilityChannel()
         self.cgEventChannel = CGEventChannel()
         self.appleScriptChannel = AppleScriptChannel()
+        self.mackieChannel = MackieChannel()
 
         self.poller = StatePoller(axChannel: axChannel, cache: cache)
     }
@@ -114,6 +116,11 @@ actor LogicProServer {
                     )
                 }
 
+            case "logic_surface":
+                return await SurfaceDispatcher.handle(
+                    command: command, params: cmdParams, router: router, cache: cache
+                )
+
             case "logic_system":
                 return await SystemDispatcher.handle(
                     command: command, params: cmdParams, router: router, cache: cache
@@ -121,7 +128,7 @@ actor LogicProServer {
 
             default:
                 return CallTool.Result(
-                    content: [.text("Unknown tool: \(name). Available: logic_organize, logic_transport, logic_tracks, logic_mixer, logic_midi, logic_edit, logic_navigate, logic_project, logic_system")],
+                    content: [.text("Unknown tool: \(name). Available: logic_organize, logic_transport, logic_tracks, logic_mixer, logic_midi, logic_edit, logic_navigate, logic_project, logic_surface, logic_system")],
                     isError: true
                 )
             }
@@ -161,6 +168,7 @@ actor LogicProServer {
         await router.register(axChannel)
         await router.register(cgEventChannel)
         await router.register(appleScriptChannel)
+        await router.register(mackieChannel)
 
         // Start all channels
         await router.startAll()
@@ -173,7 +181,7 @@ actor LogicProServer {
         await registerResources()
 
         Log.info(
-            "Starting \(ServerInfo.name) v\(ServerInfo.version) — 9 tools, 7 resources",
+            "Starting \(ServerInfo.name) v\(ServerInfo.version) — 10 tools, 7 resources",
             subsystem: "server"
         )
 

@@ -221,7 +221,7 @@ struct SystemDispatcher {
 
         default:
             return """
-                Logic Pro MCP — 9 dispatcher tools + 7 resources
+                Logic Pro MCP — 10 dispatcher tools + 7 resources
 
                 Tools (actions):
                   logic_organize   — Rename, color and stack a whole session in one call
@@ -232,6 +232,7 @@ struct SystemDispatcher {
                   logic_edit       — Editing (undo, cut, quantize...)
                   logic_navigate   — Views, zoom and markers
                   logic_project    — Project lifecycle (open, save, close...)
+                  logic_surface    — Logic as a Mackie Control surface (read-back faders, pan, arm, plug-ins)
                   logic_system     — Diagnostics + help
 
                 Resources (reads — zero tool cost):

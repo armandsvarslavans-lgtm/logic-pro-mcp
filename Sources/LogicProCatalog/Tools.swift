@@ -5,10 +5,10 @@ public enum ServerInfo {
     public static let version = "0.2.3"
 }
 
-/// The 9 tools the server lists. Kept free of macOS frameworks so the Linux listing build shares them.
+/// The 10 tools the server lists. Kept free of macOS frameworks so the Linux listing build shares them.
 public enum LogicProTools {
     public static let all: [Tool] = [
-        transport, organize, tracks, mixer, midi, edit, navigate, project, system,
+        transport, organize, tracks, mixer, midi, edit, navigate, project, surface, system,
     ]
 
     private static func schema(commands: [String], params: String) -> Value {
@@ -242,6 +242,42 @@ public enum LogicProTools {
             params: """
                 open: {path} to an existing .logicx project. save_as: {path} ending in .logicx in an \
                 existing folder. Other commands take no params.
+                """
+        ),
+        annotations: .init(destructiveHint: true, openWorldHint: false)
+    )
+
+    public static let surface = Tool(
+        name: "logic_surface",
+        title: "Logic Pro as a Mackie Control surface",
+        description: """
+            Control Logic Pro the way a Mackie Control hardware surface does, over the server's own \
+            MIDI port "LogicProMCP Mackie". Logic answers every change on that port, so results are \
+            read back from Logic itself, without clicks and with Logic in the background. Needs a \
+            one-time setup in Logic (Control Surfaces > Setup: add a Mackie Control on that port); \
+            status says whether Logic is connected. arm, mute, solo, select, pan and volume take \
+            0-based track indexes and bank the surface to the track by itself. The lower-level \
+            commands work like hands on the surface: status shows the two display rows (top: names, \
+            bottom: values of what the V-Pots control), press pushes a named button such as "plugin", \
+            "send", "eq", "pan", "bank_right", strip pushes a strip's rec/solo/mute/select/vpot button, \
+            vpot turns a knob, set_vpot turns it until the value under it reads a number, fader moves \
+            a fader. To edit a plug-in: select its track, press "plugin", then read status and use \
+            strip vpot/set_vpot on what the display shows.
+            """,
+        inputSchema: schema(
+            commands: [
+                "status", "press", "strip", "vpot", "set_vpot", "fader",
+                "arm", "mute", "solo", "select", "pan", "volume",
+            ],
+            params: """
+                status: {}. press: {button: name, e.g. "plugin", "pan", "send", "eq", "instrument", \
+                "track", "bank_left", "bank_right", "channel_left", "channel_right", "flip", \
+                "name_value", "play", "stop", "record", "save", "undo", "f1"-"f8"}. strip: {strip: 1-8, \
+                kind: "rec"|"solo"|"mute"|"select"|"vpot"}. vpot: {strip: 1-8, ticks: -63..63, + is \
+                clockwise}. set_vpot: {strip: 1-8, value: the number to reach on the bottom row}. fader: \
+                {strip: 1-8 or 9 for master, value: 0.0-1.0 of the fader's travel}. arm/mute/solo/select: \
+                {indices: [Int] or track: Int, enabled: Bool (default true)}. pan: {track, value: -64 \
+                to 63}. volume: {track, value: 0.0-1.0 of the fader's travel}.
                 """
         ),
         annotations: .init(destructiveHint: true, openWorldHint: false)

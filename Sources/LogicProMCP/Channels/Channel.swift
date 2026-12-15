@@ -45,6 +45,7 @@ enum ChannelID: String, Sendable, CaseIterable {
     case cgEvent = "CGEvent"
     case appleScript = "AppleScript"
     case osc = "OSC"
+    case mackie = "MackieControl"
 }
 
 /// Protocol that all communication channels conform to.

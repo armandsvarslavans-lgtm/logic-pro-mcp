@@ -149,6 +149,17 @@ actor ChannelRouter {
         "automation.toggle_view":     [.cgEvent, .accessibility],
         "automation.get_parameter":   [.accessibility],
 
+        // Mackie Control surface — Logic reports every change back on the same port
+        "surface.status":             [.mackie],
+        "surface.press":              [.mackie],
+        "surface.strip":              [.mackie],
+        "surface.vpot":               [.mackie],
+        "surface.set_vpot":           [.mackie],
+        "surface.fader":              [.mackie],
+        "surface.track_button":       [.mackie],
+        "surface.pan":                [.mackie],
+        "surface.volume":             [.mackie],
+
         // System — no channel needed
         "system.health":              [],
         "system.cache_state":         [],
