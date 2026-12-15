@@ -533,6 +533,8 @@ actor AccessibilityChannel: Channel {
         for type in [CGEventType.leftMouseDown, .leftMouseUp] {
             guard let event = CGEvent(mouseEventSource: source, mouseType: type,
                                       mouseCursorPosition: point, mouseButton: .left) else { return false }
+            // A click Logic treats like a real one carries a click count; without it only the clicked row reacts.
+            event.setIntegerValueField(.mouseEventClickState, value: 1)
             event.post(tap: .cghidEventTap)
             usleep(40_000)
         }
@@ -1102,6 +1104,10 @@ extension AccessibilityChannel {
             return .error("Cannot match track \(index) to a unique mixer strip. Check logic://tracks and the Mixer in Tracks view.")
         }
         let name = "'\(binding.name)' (track \(index))"
+        // Logic applies a slot change to every selected track, so only the target may be selected.
+        if Self.selectedRows() != [index] {
+            if let failure = await selectTracks([index]) { return .error(failure) }
+        }
         let slotButton = { () -> AXUIElement? in
             guard AXLogicProElements.isMainWindow(window),
                   let strip = binding.resolve(in: AXHelpers.getChildren(mixer), name: AXLogicProElements.stripName)
