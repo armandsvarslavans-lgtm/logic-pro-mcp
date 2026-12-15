@@ -20,10 +20,19 @@ if [[ -n "$PROJECT_DIR" && -f "$PROJECT_DIR/Package.swift" ]] \
     && grep -q "name: \"$BINARY_NAME\"" "$PROJECT_DIR/Package.swift"; then
     echo "Building from source..."
     cd "$PROJECT_DIR"
-    swift build -c release --arch arm64 --arch x86_64 2>&1
-    BUILT_BINARY="$PROJECT_DIR/.build/apple/Products/Release/$BINARY_NAME"
-    if [[ ! -f "$BUILT_BINARY" ]]; then
-        # Fallback for single-arch build
+    # A universal (arm64 + x86_64) build needs xcbuild, which ships only with
+    # the full Xcode app, not the Command Line Tools. Without it, build for
+    # this Mac's own architecture.
+    BUILT_BINARY=""
+    if [[ -x "/Library/Developer/SharedFrameworks/XCBuild.framework/Versions/A/Support/xcbuild" ]] \
+        || xcode-select -p 2>/dev/null | grep -q "\.app/"; then
+        if swift build -c release --arch arm64 --arch x86_64 2>&1; then
+            BUILT_BINARY="$PROJECT_DIR/.build/apple/Products/Release/$BINARY_NAME"
+        fi
+    fi
+    if [[ -z "$BUILT_BINARY" || ! -f "$BUILT_BINARY" ]]; then
+        echo "Building for this Mac's architecture only ($(uname -m))..."
+        swift build -c release 2>&1
         BUILT_BINARY="$PROJECT_DIR/.build/release/$BINARY_NAME"
     fi
     if [[ ! -f "$BUILT_BINARY" ]]; then
