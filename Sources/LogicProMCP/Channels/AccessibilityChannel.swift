@@ -1389,10 +1389,13 @@ extension AccessibilityChannel {
         }
         if !names.isEmpty {
             if names.count == headers.count {
+                // Logic 13 takes track selection only from the Mixer, so show it while renaming.
+                let mixerShown = await Self.showMixer(true, rows: headers.count)
                 for (index, name) in names.enumerated() where instruments[index] != name {
                     let renamed = await renameTrack(params: ["index": String(index), "name": name])
                     if !renamed.isSuccess { warnings.append("Track \(index) keeps the name '\(instruments[index])': \(renamed.message)") }
                 }
+                if mixerShown { _ = await Self.showMixer(false, rows: 0) }
             } else {
                 warnings.append("The file has \(names.count) parts but Logic made \(headers.count) tracks, so tracks were not renamed")
             }
@@ -1403,11 +1406,32 @@ extension AccessibilityChannel {
                                    name: AXValueExtractors.extractTrackState(from: header, index: index).name,
                                    instrument: instruments.indices.contains(index) ? instruments[index] : "")
         }
-        let tempo = AXLogicProElements.getTransportBar().map { AXValueExtractors.extractTransportState(from: $0).tempo } ?? 0
+        let tempo = AXLogicProElements.mainWindow().flatMap(AXLogicProElements.findTempoSlider)
+            .flatMap(AXSteppedSlider.rawValue) ?? 0
         if let wanted = params["tempo"].flatMap(Double.init), abs(wanted - tempo) > 0.01 {
             warnings.append("Logic shows \(tempo) BPM, not the file's \(wanted)")
         }
         let project = AXLogicProElements.mainWindow().flatMap(AXHelpers.getTitle) ?? ""
         return encodeResult(OpenedMIDIResult(file: path, project: project, tempo: tempo, tracks: tracks, warnings: warnings))
+    }
+
+    /// Show or hide the Mixer with the control bar's Mixer button. Returns true only when
+    /// this call changed it (so the caller puts it back), after the Mixer has `rows` strips.
+    /// The button reports no on/off value (Logic 13), so the Mixer pane's presence tells;
+    /// the visible button has only a description, its hidden twin a title, so match the description.
+    private static func showMixer(_ shown: Bool, rows: Int) async -> Bool {
+        guard (AXLogicProElements.getMixerArea() != nil) != shown,
+              let window = AXLogicProElements.mainWindow(),
+              let toolbar = AXHelpers.findChild(of: window, role: kAXToolbarRole),
+              let toggle = AXHelpers.findDescendant(of: toolbar, role: kAXCheckBoxRole, description: "Mixer", maxDepth: 3),
+              AXHelpers.performAction(toggle, kAXPressAction) else {
+            return false
+        }
+        for _ in 0..<40 {
+            let strips = AXLogicProElements.getMixerArea().map(AXHelpers.getChildren)
+            if shown ? (strips?.count ?? 0) >= rows : strips == nil { return true }
+            do { try await Task.sleep(for: .milliseconds(50)) } catch { break }
+        }
+        return true
     }
 }

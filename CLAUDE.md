@@ -57,6 +57,12 @@ Accessibility (AX), AppleScript, CGEvent, CoreMIDI, OSC, and **MackieControl** (
 - Logic picks instruments by General MIDI program: 0 "Studio Grand", 33 "Simple Foundation" (bass),
   channel 10 the "SoCal" drum kit. Track headers show the patch name; regions get the MIDI track name.
   Tempo and meter come from the file's conductor track (no tempo event = 120 BPM).
+- Tempo readback: the transport's Tempo **slider** (`findTempoSlider`, AXValue = BPM). The older
+  `extractTransportState` finds nothing on Logic 13 and returns its default 120.
+- Track selection (and so rename) needs the Mixer shown. The control bar's Mixer toggle is
+  AXToolbar > AXGroup > AXCheckBox with **empty title, description "Mixer"**; a hidden zero-size twin
+  carries the title "Mixer". The toggles have no AXValue; the window-level AXGroup "Mixer" exists
+  only while the Mixer is shown.
 
 ## Mackie surface: facts learned on the real Logic (keep these)
 - Setup: Logic > Control Surfaces > Setup, one Mackie Control with Output and Input Port
@@ -99,8 +105,10 @@ Accessibility (AX), AppleScript, CGEvent, CoreMIDI, OSC, and **MackieControl** (
    tracks instead. Threshold is on page 1 (set to -18 dB and verified, 15 Dec 2026), so paging is still untested;
    try a page-2 Compressor parameter such as Knee.
 3. Fader scale on the surface (0..1 of travel) is not yet compared with Logic's dB readout.
-4. `open_midi`'s Accessibility half (wait for the new window, rename, read back) has not yet run on
-   the real Logic: it needs the installed binary. The file writing and Logic's handling of the file are tested.
+4. `open_midi` ran on the real Logic (15 Dec 2026): opening, 4 tracks with GM patches (73 = "Mellotron
+   Flute") and tempo 100 were right; renaming failed (Mixer hidden) and tempo read 120. Fixed after that
+   run (Mixer shown while renaming, tempo from the slider); each piece checked by hand, the whole
+   command not yet re-run with the installed fix.
 5. Drum test project (saved 15 Dec 2026 as `~/Music/Logic/claude test.logicx`): 160 BPM, 10 audio tracks
    Kick In, Kick Out, Snare Top, Snare Bottom, Hi-Hat, Tom 1, Tom 2, Floor Tom, OH L (pan -64),
    OH R (pan +63), inputs 1-10, all armed. A Parametric EQ (+3 dB at 200 Hz) sits on Snare
