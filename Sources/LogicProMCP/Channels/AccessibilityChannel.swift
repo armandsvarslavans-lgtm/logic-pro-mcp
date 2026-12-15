@@ -524,6 +524,12 @@ actor AccessibilityChannel: Channel {
     private static func click(at point: CGPoint) -> Bool {
         let source = CGEventSource(stateID: .hidSystemState)
         let saved = CGEvent(source: nil)?.location
+        // Move the pointer first and let it rest: Logic uses the hovered row to decide which track a click acts on.
+        if let move = CGEvent(mouseEventSource: source, mouseType: .mouseMoved,
+                              mouseCursorPosition: point, mouseButton: .left) {
+            move.post(tap: .cghidEventTap)
+            usleep(150_000)
+        }
         for type in [CGEventType.leftMouseDown, .leftMouseUp] {
             guard let event = CGEvent(mouseEventSource: source, mouseType: type,
                                       mouseCursorPosition: point, mouseButton: .left) else { return false }
@@ -1048,10 +1054,17 @@ extension AccessibilityChannel {
             return .error("Could not bring Logic Pro to the front to arm tracks")
         }
         guard let row = wrong().first(where: { state($0) != nil }),
-              let button = AXLogicProElements.findTrackArmButton(trackIndex: row),
-              let frame = AXHelpers.frame(button) else {
+              var button = AXLogicProElements.findTrackArmButton(trackIndex: row) else {
             return .error("Cannot read or locate the Record buttons of tracks \(rows)")
         }
+        // A track scrolled out of view has its button under the toolbar; bring it into view first.
+        AXHelpers.performAction(button, "AXScrollToVisible")
+        do { try await Task.sleep(for: .milliseconds(250)) } catch { return .error("Cancelled") }
+        guard let fresh = AXLogicProElements.findTrackArmButton(trackIndex: row),
+              let frame = AXHelpers.frame(fresh) else {
+            return .error("Cannot read or locate the Record buttons of tracks \(rows)")
+        }
+        button = fresh
         let point = CGPoint(x: frame.midX, y: frame.midY)
         guard Self.isOnTop(button, at: point) else {
             return .error("Something is covering the Record button of track \(row); close it and try again")
