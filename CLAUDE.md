@@ -105,10 +105,11 @@ Accessibility (AX), AppleScript, CGEvent, CoreMIDI, OSC, and **MackieControl** (
    tracks instead. Threshold is on page 1 (set to -18 dB and verified, 15 Dec 2026), so paging is still untested;
    try a page-2 Compressor parameter such as Knee.
 3. Fader scale on the surface (0..1 of travel) is not yet compared with Logic's dB readout.
-4. `open_midi` ran on the real Logic (15 Dec 2026): opening, 4 tracks with GM patches (73 = "Mellotron
-   Flute") and tempo 100 were right; renaming failed (Mixer hidden) and tempo read 120. Fixed after that
-   run (Mixer shown while renaming, tempo from the slider); each piece checked by hand, the whole
-   command not yet re-run with the installed fix.
+4. `open_midi` works end to end on Logic 13 (15 Dec 2026, build `a0d8217`): 4 tracks renamed Keys/Bass/
+   Flute/Drums, patches Studio Grand / Simple Foundation / Mellotron Flute (program 73) / SoCal, tempo 100,
+   Mixer hidden again, no warnings; checked on screen. Open question: Logic labelled the bass region
+   "Bass (+12)" (region transpose +12 added on import, program 33); not yet checked by ear whether the
+   bass then sounds an octave above the written notes.
 5. Drum test project (saved 15 Dec 2026 as `~/Music/Logic/claude test.logicx`): 160 BPM, 10 audio tracks
    Kick In, Kick Out, Snare Top, Snare Bottom, Hi-Hat, Tom 1, Tom 2, Floor Tom, OH L (pan -64),
    OH R (pan +63), inputs 1-10, all armed. A Parametric EQ (+3 dB at 200 Hz) sits on Snare
