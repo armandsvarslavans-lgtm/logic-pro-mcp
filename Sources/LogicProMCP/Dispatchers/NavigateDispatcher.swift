@@ -42,16 +42,20 @@ struct NavigateDispatcher {
             return CallTool.Result(content: [.text(result.message)], isError: !result.isSuccess)
 
         case "menu":
-            guard let items = params["path"]?.arrayValue?.compactMap(\.stringValue), !items.isEmpty,
-                  items.count == params["path"]?.arrayValue?.count,
-                  items.allSatisfy({ !$0.isEmpty && $0.count <= 255 }), items.count <= 8,
+            let listing = params["list"]?.boolValue == true
+            var given: [String]? = params["path"]?.arrayValue?.compactMap(\.stringValue)
+            // Listing with no path (or an empty one) means the menu bar itself.
+            if listing, given?.isEmpty ?? (params["path"] == nil) { given = [""] }
+            guard let items = given, !items.isEmpty,
+                  items == [""] || items.count == params["path"]?.arrayValue?.count,
+                  items == [""] || items.allSatisfy({ !$0.isEmpty && $0.count <= 255 }), items.count <= 8,
                   let data = try? JSONEncoder().encode(items), let encoded = String(data: data, encoding: .utf8) else {
                 return CallTool.Result(
                     content: [.text("menu needs path: the menu titles from the menu bar down, e.g. [\"Track\", \"New Audio Track\"]")],
                     isError: true
                 )
             }
-            let result = await router.route(operation: "nav.menu", params: ["path": encoded])
+            let result = await router.route(operation: "nav.menu", params: ["path": encoded, "list": String(listing)])
             return CallTool.Result(content: [.text(result.message)], isError: !result.isSuccess)
 
         default:

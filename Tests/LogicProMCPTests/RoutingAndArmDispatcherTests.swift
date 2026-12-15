@@ -103,7 +103,7 @@ final class RoutingAndArmDispatcherTests: XCTestCase {
         XCTAssertFalse(result.isError == true)
         let call = await channel.lastCall
         XCTAssertEqual(call?.operation, "nav.menu")
-        XCTAssertEqual(call?.params, ["path": "[\"Track\",\"New Audio Track\"]"])
+        XCTAssertEqual(call?.params, ["path": "[\"Track\",\"New Audio Track\"]", "list": "false"])
     }
 
     func testMenuRejectsAnEmptyOrNonTextPath() async {

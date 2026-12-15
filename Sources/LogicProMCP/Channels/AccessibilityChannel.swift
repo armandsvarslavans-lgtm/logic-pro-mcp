@@ -1258,10 +1258,24 @@ extension AccessibilityChannel {
               let path = try? JSONDecoder().decode([String].self, from: data), path.count >= 1 else {
             return .error("Missing 'path': the menu titles from the menu bar down, e.g. [\"Track\", \"New Audio Track\"]")
         }
+        if params["list"] == "true" {
+            let listing = AXLogicProElements.menuListing(path: path == [""] ? [] : path)
+            guard listing.found.count == path.filter({ !$0.isEmpty }).count else {
+                return .error("No menu \(path.joined(separator: " > ")); found \(listing.found), which offers: \(listing.titles.joined(separator: " | "))")
+            }
+            return .success(listing.titles.joined(separator: " | "))
+        }
         if let last = path.last, last.lowercased().hasPrefix("quit") {
             return .error("Quitting Logic is not offered here; use logic_project quit")
         }
-        if let failure = await pressMenu(path) { return .error(failure) }
+        if let failure = await pressMenu(path) {
+            let listing = AXLogicProElements.menuListing(path: path)
+            if listing.found.count < path.count {
+                let place = listing.found.isEmpty ? "the menu bar" : listing.found.joined(separator: " > ")
+                return .error("\(failure). \(place) offers: \(listing.titles.joined(separator: " | "))")
+            }
+            return .error(failure)
+        }
         return .success("{\"pressed\":\(raw)}")
     }
 

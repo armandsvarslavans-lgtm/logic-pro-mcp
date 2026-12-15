@@ -221,7 +221,8 @@ public enum LogicProTools {
                 toggle_view: {view: "mixer"|"piano_roll"|"score"|"step_editor"|"library"|"inspector"|\
                 "automation"}. create_marker: {name} (default "Marker"). menu: {path: ["Track", "New \
                 Audio Track"]}, the menu titles from the menu bar down; the result says it was pressed, \
-                not that anything changed, so check the outcome. zoom_to_fit takes no params.
+                not that anything changed, so check the outcome. Add list: true to get the item titles \
+                under path instead (path [] lists the menu bar) without pressing anything. zoom_to_fit takes no params.
                 """
         ),
         annotations: .init(destructiveHint: true, openWorldHint: false)

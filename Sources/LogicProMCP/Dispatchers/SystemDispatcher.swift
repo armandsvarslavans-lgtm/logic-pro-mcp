@@ -188,7 +188,7 @@ struct SystemDispatcher {
                                        step_editor, library, inspector, automation)
                   zoom_to_fit       -> {}
                   create_marker     -> { name: String } — At the playhead
-                  menu              -> { path: [String] } — Press a menu bar item, e.g. ["Track", "New Audio Track"]; reports "pressed", not a confirmed change
+                  menu              -> { path: [String] } — Press a menu bar item, e.g. ["Track", "New Audio Track"]; reports "pressed", not a confirmed change; add list: true to see the titles under path
                 """
 
         case "project":

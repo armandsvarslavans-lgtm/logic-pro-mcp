@@ -222,7 +222,7 @@ enum AXLogicProElements {
             var found = false
             for child in children {
                 // Menu bar items and menu items both use AXTitle
-                if AXHelpers.getTitle(child) == title {
+                if menuTitleMatches(AXHelpers.getTitle(child), title) {
                     current = child
                     found = true
                     break
@@ -230,7 +230,7 @@ enum AXLogicProElements {
                 // Check child menu items inside a menu
                 let subChildren = AXHelpers.getChildren(child)
                 for sub in subChildren {
-                    if AXHelpers.getTitle(sub) == title {
+                    if menuTitleMatches(AXHelpers.getTitle(sub), title) {
                         current = sub
                         found = true
                         break
@@ -241,6 +241,36 @@ enum AXLogicProElements {
             if !found { return nil }
         }
         return current
+    }
+
+    /// Menu titles compared the way a person types them: case, "..." vs "…" and outer spaces ignored.
+    static func menuTitleMatches(_ shown: String?, _ wanted: String) -> Bool {
+        guard let shown else { return false }
+        let fold = { (text: String) in
+            text.replacingOccurrences(of: "...", with: "…").trimmingCharacters(in: .whitespaces).lowercased()
+        }
+        return fold(shown) == fold(wanted)
+    }
+
+    /// The items one level below `path` (the menu bar for an empty path) and how much of `path` exists.
+    static func menuListing(path: [String]) -> (found: [String], titles: [String]) {
+        guard var current = getMenuBar() else { return ([], []) }
+        var found: [String] = []
+        for title in path {
+            guard let next = menuItems(of: current).first(where: { menuTitleMatches(AXHelpers.getTitle($0), title) }) else { break }
+            current = next
+            found.append(title)
+        }
+        return (found, menuItems(of: current).compactMap(AXHelpers.getTitle).filter { !$0.isEmpty })
+    }
+
+    /// A menu bar item or menu item keeps its items inside one AXMenu child.
+    private static func menuItems(of element: AXUIElement) -> [AXUIElement] {
+        let children = AXHelpers.getChildren(element)
+        if children.count == 1, AXHelpers.getRole(children[0]) == kAXMenuRole {
+            return AXHelpers.getChildren(children[0])
+        }
+        return children
     }
 
     // MARK: - Arrangement
