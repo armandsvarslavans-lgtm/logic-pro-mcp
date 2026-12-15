@@ -51,6 +51,17 @@ fi
 
 echo "Installed to $INSTALL_DIR/$BINARY_NAME"
 
+# swift build leaves only an automatic "linker-signed" ad-hoc signature, which
+# macOS often will not tie an Accessibility grant to: the switch in System
+# Settings shows on, yet the server still reports "not trusted". Give the
+# binary a real ad-hoc signature with a fixed identifier instead.
+echo ""
+echo "Signing $INSTALL_DIR/$BINARY_NAME..."
+sudo codesign --force --sign - --identifier "com.koltyj.logic-pro-mcp" "$INSTALL_DIR/$BINARY_NAME"
+echo "A new build is a new program to macOS: in System Settings > Privacy & Security >"
+echo "Accessibility, remove LogicProMCP with '-', add $INSTALL_DIR/$BINARY_NAME again with '+',"
+echo "then quit and reopen Claude (Cmd+Q)."
+
 # Check permissions
 echo ""
 echo "Checking macOS permissions..."
