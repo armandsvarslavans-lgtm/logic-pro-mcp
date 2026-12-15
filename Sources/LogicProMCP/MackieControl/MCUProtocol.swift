@@ -153,15 +153,25 @@ enum MCU {
 
     /// Which track the first strip shows, worked out from the names on the top display row.
     /// Nil when no single offset fits every strip.
-    static func bankOffset(stripNames: [String], trackNames: [String]) -> Int? {
+    /// `allowing` cells may show something else: while a V-Pot is turned, Logic briefly writes the
+    /// parameter's name ("Pan") over that strip's track name.
+    static func bankOffset(stripNames: [String], trackNames: [String], allowing misses: Int = 0) -> Int? {
         let shown = stripNames.map { $0.trimmingCharacters(in: .whitespaces) }
-        guard shown.contains(where: { !$0.isEmpty }), !trackNames.isEmpty else { return nil }
+        guard !trackNames.isEmpty else { return nil }
         let fits = (0..<trackNames.count).filter { offset in
-            shown.enumerated().allSatisfy { strip, text in
+            var matched = 0
+            var missed = 0
+            for (strip, text) in shown.enumerated() {
                 let index = offset + strip
-                if text.isEmpty { return index >= trackNames.count }
-                return index < trackNames.count && abbreviates(text, trackNames[index])
+                if text.isEmpty {
+                    if index < trackNames.count { missed += 1 }
+                } else if index < trackNames.count, abbreviates(text, trackNames[index]) {
+                    matched += 1
+                } else {
+                    missed += 1
+                }
             }
+            return matched >= 1 && missed <= misses && matched > misses
         }
         return fits.count == 1 ? fits[0] : nil
     }

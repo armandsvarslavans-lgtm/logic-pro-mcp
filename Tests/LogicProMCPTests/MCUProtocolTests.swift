@@ -80,6 +80,9 @@ final class MCUProtocolTests: XCTestCase {
         ), 8)
         XCTAssertNil(MCU.bankOffset(stripNames: Array(repeating: "", count: 8), trackNames: tracks))
         XCTAssertFalse(MCU.abbreviates("Tom 2", "Tom 1"))
+        let covered = ["SnrTop", "SnrBot", "Hi-Hat", "Tom 1", "Tom 2", "FloTom", "OH L", "Pan"]
+        XCTAssertNil(MCU.bankOffset(stripNames: covered, trackNames: tracks))
+        XCTAssertEqual(MCU.bankOffset(stripNames: covered, trackNames: tracks, allowing: 1), 2)
     }
 
     func testTimecodeAndAssignmentDigits() {

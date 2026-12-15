@@ -256,9 +256,18 @@ actor MackieChannel: Channel {
             _ = await surface.waitForDisplay(after: before)
         }
         for _ in 0..<(names.count + 4) {
-            let state = await surface.state
-            let shown = (0..<MCU.stripCount).map { state.cell(row: 0, strip: $0) }
-            guard let offset = MCU.bankOffset(stripNames: shown, trackNames: names) else {
+            var state = await surface.state
+            var shown = (0..<MCU.stripCount).map { state.cell(row: 0, strip: $0) }
+            var found = MCU.bankOffset(stripNames: shown, trackNames: names)
+            if found == nil {
+                // A name may be covered by a parameter name for a moment; wait for Logic to restore it.
+                _ = await surface.waitForDisplay(after: state.lcdRevision, timeout: .milliseconds(2500))
+                state = await surface.state
+                shown = (0..<MCU.stripCount).map { state.cell(row: 0, strip: $0) }
+                found = MCU.bankOffset(stripNames: shown, trackNames: names)
+                    ?? MCU.bankOffset(stripNames: shown, trackNames: names, allowing: 1)
+            }
+            guard let offset = found else {
                 return .failed("Cannot tell which tracks the surface shows. Its names read \(shown); Logic's tracks are \(names)")
             }
             if (offset..<offset + MCU.stripCount).contains(track) { return .strip(track - offset) }
