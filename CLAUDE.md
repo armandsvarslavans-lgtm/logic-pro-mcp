@@ -64,6 +64,22 @@ Accessibility (AX), AppleScript, CGEvent, CoreMIDI, OSC, and **MackieControl** (
   carries the title "Mixer". The toggles have no AXValue; the window-level AXGroup "Mixer" exists
   only while the Mixer is shown.
 
+## Audio in, stems, MIDI into an open project: facts learned (15 Dec 2026)
+- `open -b com.apple.logic10 song.wav` opens the audio as a NEW project (one audio track, region at
+  bar 1, tempo stays 120). New projects autosave to `~/Music/Logic/Untitled.logicx`.
+- **Stem Splitter** is only in the Tracks area's local **Functions** menu (not the menu bar); that
+  AXMenuButton cannot be opened in the background, so it took full-screen control. Dialog: Vocals,
+  Drums (switch "Individual Kit Pieces": Kick, Snare, Hi-Hat, Toms, Cymbals, Other), Bass, Guitar,
+  Piano, Other; Apply. A 2:20 song took ~20 s. Stems land in the project's `Media/Audio Files` as
+  `<name>_<Stem>.aif`, full length and sample-aligned with the source.
+- Edit > Convert > **To MIDI Region** exists in Logic 13 (audio to MIDI), not yet tried.
+- Dragging a `.mid` from Finder into the Tracks area of an open project: Logic asks "Also import
+  tempo information?" (No / Import Tempo / Cancel), makes one instrument track per part with GM-chosen
+  patches, but places the regions **after the last existing region** (bar 89 here), not at the drop
+  point. Fix with logic_transport goto_position bar 1, then menu Edit > Move > To Playhead (the new
+  regions stay selected after the import).
+- Multi-display: Finder's Window > "Move to <display>" puts a window beside Logic for a drag.
+
 ## Mackie surface: facts learned on the real Logic (keep these)
 - Setup: Logic > Control Surfaces > Setup, one Mackie Control with Output and Input Port
   "LogicProMCP Mackie". **Only one Mackie Control**: several side by side form one wide
