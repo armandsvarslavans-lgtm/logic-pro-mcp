@@ -159,6 +159,10 @@ actor ChannelRouter {
         "surface.track_button":       [.mackie],
         "surface.pan":                [.mackie],
         "surface.volume":             [.mackie],
+        "surface.plugins":            [.mackie],
+        "surface.insert_plugin":      [.mackie],
+        "surface.params":             [.mackie],
+        "surface.set_param":          [.mackie],
 
         // System — no channel needed
         "system.health":              [],

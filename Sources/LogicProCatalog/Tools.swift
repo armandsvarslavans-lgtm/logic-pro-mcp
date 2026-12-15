@@ -261,13 +261,14 @@ public enum LogicProTools {
             bottom: values of what the V-Pots control), press pushes a named button such as "plugin", \
             "send", "eq", "pan", "bank_right", strip pushes a strip's rec/solo/mute/select/vpot button, \
             vpot turns a knob, set_vpot turns it until the value under it reads a number, fader moves \
-            a fader. To edit a plug-in: select its track, press "plugin", then read status and use \
-            strip vpot/set_vpot on what the display shows.
+            a fader. For plug-ins use plugins, insert_plugin, params and set_param, which find the \
+            track, slot and parameter by themselves and read each value back from Logic's display.
             """,
         inputSchema: schema(
             commands: [
                 "status", "press", "strip", "vpot", "set_vpot", "fader",
                 "arm", "mute", "solo", "select", "pan", "volume",
+                "plugins", "insert_plugin", "params", "set_param",
             ],
             params: """
                 status: {}. press: {button: name, e.g. "plugin", "pan", "send", "eq", "instrument", \
@@ -277,7 +278,12 @@ public enum LogicProTools {
                 clockwise}. set_vpot: {strip: 1-8, value: the number to reach on the bottom row}. fader: \
                 {strip: 1-8 or 9 for master, value: 0.0-1.0 of the fader's travel}. arm/mute/solo/select: \
                 {indices: [Int] or track: Int, enabled: Bool (default true)}. pan: {track, value: -64 \
-                to 63}. volume: {track, value: 0.0-1.0 of the fader's travel}.
+                to 63}. volume: {track, value: 0.0-1.0 of the fader's travel}. plugins: {track} lists \
+                its 8 insert slots. insert_plugin: {track, slot: 1-8, name: as in Logic's plug-in list, \
+                e.g. "Compressor", "Channel EQ"} into an empty slot. params: {track, slot} lists the \
+                plug-in's parameters on its first page. set_param: {track, slot, param: name as Logic \
+                shows it, e.g. "Threshold", value: number in the parameter's own unit (dB, Hz, ms), or a \
+                word it shows such as "On"}; turns until Logic's display reads the value.
                 """
         ),
         annotations: .init(destructiveHint: true, openWorldHint: false)

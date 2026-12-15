@@ -83,6 +83,32 @@ final class MCUProtocolTests: XCTestCase {
         let covered = ["SnrTop", "SnrBot", "Hi-Hat", "Tom 1", "Tom 2", "FloTom", "OH L", "Pan"]
         XCTAssertNil(MCU.bankOffset(stripNames: covered, trackNames: tracks))
         XCTAssertEqual(MCU.bankOffset(stripNames: covered, trackNames: tracks, allowing: 1), 2)
+        let lastBank = ["Hi-Hat", "Tom 1", "Tom 2", "FloTom", "OH L", "OH R", "St Out", "Master"]
+        XCTAssertEqual(MCU.bankOffset(stripNames: lastBank, trackNames: tracks), 4)
+    }
+
+    func testPluginNamesAndBrowsedText() {
+        XCTAssertTrue(MCU.sameName("Compressor (m/s)", "compressor"))
+        XCTAssertTrue(MCU.sameName("Parametric EQ (m/m)", "Parametric EQ"))
+        XCTAssertFalse(MCU.sameName("Multipressor", "Compressor"))
+        XCTAssertTrue(MCU.sameName("Thresho", "Threshold"))
+        XCTAssertEqual(
+            MCU.changedText(
+                from: "ParEQ  --     --     --     --     --     --     --     ",
+                to: "ParEQ  Parametric EQ (m/m)  --     --     --     --     "
+            ),
+            "Parametric EQ (m/m)"
+        )
+        XCTAssertNil(MCU.changedText(from: "same", to: "same"))
+    }
+
+    func testParameterNamesRunAcrossCells() {
+        var state = MCUSurfaceState()
+        let top = "Gain          Frequency     Q-Factor      -             "
+        _ = state.apply([0xF0, 0x00, 0x00, 0x66, 0x14, 0x12, 0x00] + Array(top.utf8) + [0xF7])
+        XCTAssertEqual(state.span(row: 0, from: 2, cells: 2), "Frequency")
+        XCTAssertEqual(state.span(row: 0, from: 4, cells: 4), "Q-Factor")
+        XCTAssertEqual(state.span(row: 0, from: 0, cells: 2), "Gain")
     }
 
     func testTimecodeAndAssignmentDigits() {

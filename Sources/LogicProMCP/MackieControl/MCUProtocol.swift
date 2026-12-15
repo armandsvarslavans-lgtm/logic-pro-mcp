@@ -137,6 +137,33 @@ enum MCU {
         return value * scale
     }
 
+    /// A name reduced to letters and digits, without a channel-format suffix: "Compressor (m/s)" -> "compressor".
+    static func plainName(_ text: String) -> String {
+        let head = text.split(separator: "(", maxSplits: 1, omittingEmptySubsequences: false).first.map(String.init) ?? text
+        return head.lowercased().filter { $0.isLetter || $0.isNumber }
+    }
+
+    /// Does a name Logic shows mean the one asked for? Logic may cut long names short.
+    static func sameName(_ shown: String, _ wanted: String) -> Bool {
+        let a = plainName(shown)
+        let b = plainName(wanted)
+        guard !a.isEmpty, !b.isEmpty else { return false }
+        return a == b || (a.count >= 5 && b.hasPrefix(a))
+    }
+
+    /// The text that changed between two versions of a display row, with the words around it:
+    /// Logic writes a browsed plug-in's name across several cells, starting at the turned strip.
+    static func changedText(from old: String, to new: String) -> String? {
+        let a = Array(old)
+        let b = Array(new)
+        guard a.count == b.count, let first = b.indices.first(where: { a[$0] != b[$0] }) else { return nil }
+        var start = first
+        while start > 0, !(b[start - 1] == " " && (start == 1 || b[start - 2] == " ")) { start -= 1 }
+        var end = first
+        while end < b.count, !(b[end] == " " && (end + 1 == b.count || b[end + 1] == " ")) { end += 1 }
+        return String(b[start..<end]).trimmingCharacters(in: .whitespaces)
+    }
+
     /// Could `shown` be Logic's short form of the track name `name`? Logic squeezes names into
     /// a 7-character cell by dropping spaces and letters, so the shown characters must appear in
     /// the name in the same order, starting with its first character.
@@ -163,9 +190,11 @@ enum MCU {
             var missed = 0
             for (strip, text) in shown.enumerated() {
                 let index = offset + strip
-                if text.isEmpty {
-                    if index < trackNames.count { missed += 1 }
-                } else if index < trackNames.count, abbreviates(text, trackNames[index]) {
+                if index >= trackNames.count {
+                    continue  // past the last track Logic shows other strips: Stereo Out, Master, buses
+                } else if text.isEmpty {
+                    missed += 1
+                } else if abbreviates(text, trackNames[index]) {
                     matched += 1
                 } else {
                     missed += 1
@@ -317,6 +346,17 @@ struct MCUSurfaceState: Sendable {
         let start = row * MCU.lcdWidth + strip * 7
         guard start >= 0, start + 7 <= lcd.count else { return "" }
         return Self.text(lcd[start..<start + 7]).trimmingCharacters(in: .whitespaces)
+    }
+
+    /// Text that starts at `strip` and may run on into the next `cells - 1` cells, up to a gap of two spaces.
+    func span(row: Int, from strip: Int, cells: Int) -> String {
+        let rowStart = row * MCU.lcdWidth
+        let start = rowStart + strip * 7
+        let end = min(rowStart + MCU.lcdWidth, start + max(cells, 1) * 7)
+        guard start >= rowStart, start < end, end <= lcd.count else { return "" }
+        let raw = Self.text(lcd[start..<end]).drop { $0 == " " }
+        let cut = raw.range(of: "  ").map { raw[..<$0.lowerBound] } ?? raw[...]
+        return cut.trimmingCharacters(in: .whitespaces)
     }
 
     func row(_ row: Int) -> String {

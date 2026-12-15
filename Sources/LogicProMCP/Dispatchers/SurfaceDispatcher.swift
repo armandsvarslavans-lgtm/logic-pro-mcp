@@ -107,8 +107,42 @@ struct SurfaceDispatcher {
             let names = await trackNames(router: router, cache: cache)
             return await route("surface.\(command)", ["track": String(track), "value": String(value), "names": names], router)
 
+        case "plugins", "insert_plugin", "params", "set_param":
+            var routed: [String: String] = [:]
+            switch InputValidation.int(params, keys: ["track", "index"], range: 0...999_999, label: "track") {
+            case .success(let parsed): routed["track"] = String(parsed)
+            case .failure(let message): return error(message)
+            }
+            if command != "plugins" {
+                switch InputValidation.int(params, keys: ["slot"], range: 1...8, label: "slot") {
+                case .success(let parsed): routed["slot"] = String(parsed)
+                case .failure(let message): return error(message)
+                }
+            }
+            if command == "insert_plugin" {
+                switch InputValidation.string(params, keys: ["name", "plugin"], maxLength: 100, label: "name") {
+                case .success(let parsed): routed["name"] = parsed
+                case .failure(let message): return error(message)
+                }
+            }
+            if command == "set_param" {
+                switch InputValidation.string(params, keys: ["param", "parameter"], maxLength: 100, label: "param") {
+                case .success(let parsed): routed["param"] = parsed
+                case .failure(let message): return error(message)
+                }
+                if let number = params["value"]?.doubleValue ?? params["value"]?.intValue.map(Double.init) {
+                    routed["value"] = String(number)
+                } else if let text = params["value"]?.stringValue, !text.isEmpty, text.count <= 100 {
+                    routed["value"] = text
+                } else {
+                    return error("value is required: a number such as -18, or a word Logic shows such as \"On\"")
+                }
+            }
+            routed["names"] = await trackNames(router: router, cache: cache)
+            return await route("surface.\(command)", routed, router)
+
         default:
-            return error("Unknown surface command: \(command). Available: status, press, strip, vpot, set_vpot, fader, arm, mute, solo, select, pan, volume")
+            return error("Unknown surface command: \(command). Available: status, press, strip, vpot, set_vpot, fader, arm, mute, solo, select, pan, volume, plugins, insert_plugin, params, set_param")
         }
     }
 

@@ -138,9 +138,203 @@ actor MackieChannel: Channel {
             case .strip(let strip): return await moveFader(strip: strip, value: value, label: "track \(track)")
             }
 
+        case "surface.plugins":
+            guard let track = params["track"].flatMap(Int.init) else { return .error("plugins needs track") }
+            if case .failed(let message) = await openSlots(track: track, names: Self.names(params)) { return .error(message) }
+            let state = await surface.state
+            let slots = (0..<MCU.stripCount).map { state.cell(row: 1, strip: $0) }
+            return .success(Self.json([
+                "track": track,
+                "slots": slots.enumerated().map { entry -> [String: Any] in
+                    ["slot": entry.offset + 1, "plugin": entry.element == "--" ? "" : entry.element]
+                },
+            ]))
+
+        case "surface.insert_plugin":
+            guard let track = params["track"].flatMap(Int.init), let slot = params["slot"].flatMap(Int.init),
+                  (1...MCU.stripCount).contains(slot), let name = params["name"], !name.isEmpty else {
+                return .error("insert_plugin needs track, slot (1-8) and name")
+            }
+            return await insertPlugin(track: track, slot: slot, name: name, names: Self.names(params))
+
+        case "surface.params":
+            guard let track = params["track"].flatMap(Int.init), let slot = params["slot"].flatMap(Int.init),
+                  (1...MCU.stripCount).contains(slot) else {
+                return .error("params needs track and slot (1-8)")
+            }
+            if case .failed(let message) = await openParams(track: track, slot: slot, names: Self.names(params)) {
+                return .error(message)
+            }
+            let page = Self.paramPage(await surface.state)
+            return .success(Self.json([
+                "track": track, "slot": slot,
+                "params": page.map { entry -> [String: Any] in
+                    ["strip": entry.strip + 1, "name": entry.name, "value": entry.value]
+                },
+                "note": "One page of up to eight; set_param pages on by itself",
+            ]))
+
+        case "surface.set_param":
+            guard let track = params["track"].flatMap(Int.init), let slot = params["slot"].flatMap(Int.init),
+                  (1...MCU.stripCount).contains(slot), let parameter = params["param"], !parameter.isEmpty,
+                  let value = params["value"], !value.isEmpty else {
+                return .error("set_param needs track, slot (1-8), param and value")
+            }
+            return await setParam(track: track, slot: slot, parameter: parameter, value: value, names: Self.names(params))
+
         default:
             return .error("Mackie Control does not handle \(operation)")
         }
+    }
+
+    // MARK: Plug-ins
+
+    /// Show `track`'s eight insert slots on the eight strips: select the track, then Logic's
+    /// plug-in assignment in channel-strip view (display "PL.", cells "Ins1Pl"...).
+    private func openSlots(track: Int, names: [String]) async -> Lookup {
+        switch await reveal(track: track, names: names) {
+        case .failed(let message):
+            return .failed(message)
+        case .strip(let strip):
+            let select = MCU.StripButton.select.note(strip: strip)
+            if !(await surface.state.isLit(select)) {
+                await surface.press(select)
+                _ = await surface.waitFor(.milliseconds(800)) { $0.isLit(select) }
+            }
+        }
+        guard let plugin = MCU.buttons["plugin"] else { return .failed("No plug-in button") }
+        for _ in 0..<4 {
+            let state = await surface.state
+            if state.assignment.hasPrefix("PL"), state.cell(row: 0, strip: 0).hasPrefix("Ins") { return .strip(0) }
+            await surface.press(plugin)
+            _ = await surface.waitForDisplay(after: state.lcdRevision)
+        }
+        let state = await surface.state
+        return .failed("Logic did not show the insert slots of track \(track); the display reads \"\(state.row(0))\"")
+    }
+
+    /// Open the plug-in in `slot` of `track` for editing: push its V-Pot in the slot view.
+    private func openParams(track: Int, slot: Int, names: [String]) async -> Lookup {
+        if case .failed(let message) = await openSlots(track: track, names: names) { return .failed(message) }
+        let strip = slot - 1
+        let state = await surface.state
+        let plugin = state.cell(row: 1, strip: strip)
+        guard !plugin.isEmpty, plugin != "--" else {
+            return .failed("Slot \(slot) of track \(track) is empty")
+        }
+        await surface.press(MCU.StripButton.vpot.note(strip: strip))
+        _ = await surface.waitForDisplay(after: state.lcdRevision)
+        let opened = await surface.state
+        guard !opened.cell(row: 0, strip: 0).hasPrefix("Ins") else {
+            return .failed("Logic did not open \(plugin) in slot \(slot) for editing")
+        }
+        return .strip(strip)
+    }
+
+    /// Parameters on the current page: each starts at a strip that shows a value, and its name
+    /// may run over into the following cells ("Frequen" + "cy").
+    private static func paramPage(_ state: MCUSurfaceState) -> [(strip: Int, name: String, value: String)] {
+        let valued = (0..<MCU.stripCount).filter { !state.cell(row: 1, strip: $0).isEmpty }
+        return valued.enumerated().map { index, strip in
+            let next = index + 1 < valued.count ? valued[index + 1] : MCU.stripCount
+            return (strip: strip,
+                    name: state.span(row: 0, from: strip, cells: next - strip),
+                    value: state.span(row: 1, from: strip, cells: next - strip))
+        }
+    }
+
+    private func insertPlugin(track: Int, slot: Int, name: String, names: [String]) async -> ChannelResult {
+        if case .failed(let message) = await openSlots(track: track, names: names) { return .error(message) }
+        let strip = slot - 1
+        let current = await surface.state.cell(row: 1, strip: strip)
+        guard current.isEmpty || current == "--" else {
+            return .error("Slot \(slot) of track \(track) already holds \(current); choose an empty slot")
+        }
+        var offered: [String] = []
+        for _ in 0..<800 {
+            let before = await surface.state
+            await surface.turn(strip: strip, ticks: 1)
+            guard await surface.waitForDisplay(after: before.lcdRevision, timeout: .milliseconds(500)) else { break }
+            guard let shown = MCU.changedText(from: before.row(1), to: await surface.state.row(1)),
+                  !shown.isEmpty, shown != "--", shown != offered.last else { break }
+            offered.append(shown)
+            if MCU.sameName(shown, name) {
+                let pushed = await surface.state.lcdRevision
+                await surface.press(MCU.StripButton.vpot.note(strip: strip))
+                _ = await surface.waitForDisplay(after: pushed)
+                let now = await surface.state.cell(row: 1, strip: strip)
+                guard !now.isEmpty, now != "--" else {
+                    return .error("Chose \(shown) for slot \(slot) of track \(track), but the slot still shows \"\(now)\"")
+                }
+                return .success(Self.json(["track": track, "slot": slot, "plugin": shown, "shown": now]))
+            }
+        }
+        // Leave the slot empty again: the list starts at "--".
+        for _ in 0..<20 {
+            if await surface.state.cell(row: 1, strip: strip) == "--" { break }
+            let before = await surface.state.lcdRevision
+            await surface.turn(strip: strip, ticks: -63)
+            _ = await surface.waitForDisplay(after: before, timeout: .milliseconds(400))
+        }
+        return .error("Logic's plug-in list has nothing named \(name). It offered: \(offered.joined(separator: ", "))")
+    }
+
+    private func setParam(track: Int, slot: Int, parameter: String, value: String, names: [String]) async -> ChannelResult {
+        if case .failed(let message) = await openParams(track: track, slot: slot, names: names) { return .error(message) }
+        var seen: [String] = []
+        var pager: String?
+        for _ in 0..<16 {
+            let state = await surface.state
+            let page = Self.paramPage(state)
+            let fresh = page.map(\.name).filter { !seen.contains($0) }
+            seen.append(contentsOf: fresh)
+            if let match = page.first(where: { MCU.plainName($0.name) == MCU.plainName(parameter) })
+                ?? page.first(where: { MCU.sameName($0.name, parameter) }) {
+                let label = "\(match.name) (track \(track), slot \(slot))"
+                if let number = MCU.number(in: value), MCU.number(in: match.value) != nil {
+                    return await setVPot(strip: match.strip, target: number, label: label)
+                }
+                return await setVPotText(strip: match.strip, target: value, label: label)
+            }
+            // Next page. Which button pages parameters is found by trying; one that leaves the
+            // editor (the slot view comes back) ends the search.
+            var moved = false
+            let buttons = pager.map { [$0] } ?? ["channel_right", "down", "right"]
+            for button in buttons {
+                guard let note = MCU.buttons[button] else { continue }
+                let before = await surface.state
+                await surface.press(note)
+                _ = await surface.waitForDisplay(after: before.lcdRevision, timeout: .milliseconds(500))
+                let after = await surface.state
+                if after.cell(row: 0, strip: 0).hasPrefix("Ins") { break }
+                if after.row(0) != before.row(0) {
+                    pager = button
+                    moved = true
+                    break
+                }
+            }
+            if !moved { break }
+        }
+        return .error("The plug-in in slot \(slot) of track \(track) has no parameter named \(parameter). Parameters seen: \(seen.joined(separator: ", "))")
+    }
+
+    /// For parameters shown as words (On/Off, a mode name): turn until the cell reads `target`.
+    private func setVPotText(strip: Int, target: String, label: String) async -> ChannelResult {
+        var seen: [String] = []
+        for direction in [1, -1] {
+            for _ in 0..<120 {
+                let cell = await surface.state.span(row: 1, from: strip, cells: 2)
+                if MCU.sameName(cell, target) {
+                    return .success(Self.json(["target": label, "value": cell, "exact": true]))
+                }
+                if !seen.contains(cell) { seen.append(cell) }
+                let before = await surface.state.lcdRevision
+                await surface.turn(strip: strip, ticks: direction)
+                guard await surface.waitForDisplay(after: before, timeout: .milliseconds(400)),
+                      await surface.state.span(row: 1, from: strip, cells: 2) != cell else { break }
+            }
+        }
+        return .error("\(label) never showed \"\(target)\". It showed: \(seen.joined(separator: ", "))")
     }
 
     // MARK: Parameters
@@ -259,14 +453,17 @@ actor MackieChannel: Channel {
             var state = await surface.state
             var shown = (0..<MCU.stripCount).map { state.cell(row: 0, strip: $0) }
             var found = MCU.bankOffset(stripNames: shown, trackNames: names)
-            if found == nil {
-                // A name may be covered by a parameter name for a moment; wait for Logic to restore it.
-                _ = await surface.waitForDisplay(after: state.lcdRevision, timeout: .milliseconds(2500))
+            // Logic covers names with a message for a moment ("Pan/Surround parameter: Pan");
+            // wait for it to restore them.
+            var waited = 0
+            while found == nil, waited < 30 {
+                try? await Task.sleep(for: .milliseconds(150))
+                waited += 1
                 state = await surface.state
                 shown = (0..<MCU.stripCount).map { state.cell(row: 0, strip: $0) }
                 found = MCU.bankOffset(stripNames: shown, trackNames: names)
-                    ?? MCU.bankOffset(stripNames: shown, trackNames: names, allowing: 1)
             }
+            if found == nil { found = MCU.bankOffset(stripNames: shown, trackNames: names, allowing: 1) }
             guard let offset = found else {
                 return .failed("Cannot tell which tracks the surface shows. Its names read \(shown); Logic's tracks are \(names)")
             }
