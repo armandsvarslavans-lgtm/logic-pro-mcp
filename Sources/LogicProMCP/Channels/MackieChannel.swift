@@ -141,7 +141,8 @@ actor MackieChannel: Channel {
         }
         if await surface.state.isLit(note) == enabled { return reply(false) }
         await surface.press(note)
-        if await surface.waitFor(.milliseconds(800), { $0.isLit(note) == enabled }) { return reply(true) }
+        // Turning off waits out the blink hold, since Logic blinks the REC light of an armed track.
+        if await surface.waitFor(.milliseconds(2500), { $0.isLit(note) == enabled }) { return reply(true) }
         return .error("Pressed \(MCU.name(ofNote: note)) for track \(track) but Logic's light shows it \(enabled ? "off" : "on")")
     }
 
@@ -234,6 +235,16 @@ actor MackieChannel: Channel {
             guard let note = MCU.buttons[button] else { break }
             await surface.press(note)
             _ = await surface.waitForDisplay(after: state.lcdRevision)
+            let after = await surface.state
+            let moved = (0..<MCU.stripCount).map { after.cell(row: 0, strip: $0) }
+            if moved == shown {
+                return .failed("""
+                    Logic did not move the surface to track \(track); the strips still show \(shown). \
+                    This happens when Control Surfaces > Setup has several Mackie Controls side by side: \
+                    Logic spreads the tracks across all of them and this one (port \(MCUSurface.portName)) \
+                    only gets the first eight. Remove the other Mackie Controls so this is the only one.
+                    """)
+            }
         }
         return .failed("Could not bring track \(track) onto the surface's strips")
     }

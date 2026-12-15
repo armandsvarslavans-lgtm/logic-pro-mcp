@@ -226,6 +226,10 @@ struct MCUSurfaceState: Sendable {
     var connected = false
     var lcd = [UInt8](repeating: 0x20, count: MCU.lcdWidth * 2)
     var leds: [UInt8: UInt8] = [:]
+    /// When each LED was last switched on. Logic blinks some LEDs (an armed track's REC) by
+    /// switching them on and off itself, so a light seen on recently still counts as lit.
+    var lastOn: [UInt8: ContinuousClock.Instant] = [:]
+    static let blinkHold: Duration = .milliseconds(1200)
     var faders = [UInt16](repeating: 0, count: 9)
     var rings = [UInt8](repeating: 0, count: MCU.stripCount)
     /// Index 0 is CC 0x40, the rightmost timecode digit; 10 and 11 are the assignment display.
@@ -242,6 +246,7 @@ struct MCUSurfaceState: Sendable {
         switch status & 0xF0 {
         case 0x90 where message.count == 3:
             leds[message[1]] = message[2]
+            if message[2] > 0 { lastOn[message[1]] = .now }
         case 0x80 where message.count == 3:
             leds[message[1]] = 0
         case 0xE0 where message.count == 3:
@@ -309,10 +314,16 @@ struct MCUSurfaceState: Sendable {
         return Self.text(lcd[start..<start + MCU.lcdWidth])
     }
 
-    func isLit(_ note: UInt8) -> Bool { (leds[note] ?? 0) > 0 }
+    /// On, blinking, or switched on within the last blink period.
+    func isLit(_ note: UInt8, now: ContinuousClock.Instant = .now) -> Bool {
+        if (leds[note] ?? 0) > 0 { return true }
+        guard let last = lastOn[note] else { return false }
+        return now - last < Self.blinkHold
+    }
 
     var litButtons: [String] {
-        leds.filter { $0.value > 0 }.keys.sorted().map(MCU.name(ofNote:))
+        let now = ContinuousClock.now
+        return Set(leds.keys).union(lastOn.keys).filter { isLit($0, now: now) }.sorted().map(MCU.name(ofNote:))
     }
 
     var timecode: String { digits[0...9].reversed().map(MCU.digit).joined() }
