@@ -117,6 +117,8 @@ actor AccessibilityChannel: Channel {
         // MARK: - Project
         case "project.get_info":
             return getProjectInfo()
+        case "project.open_midi":
+            return await openMIDIFile(params: params)
 
         // MARK: - Regions
         case "region.get_regions":
@@ -1321,5 +1323,91 @@ extension AccessibilityChannel {
         for child in AXHelpers.getChildren(element) {
             dump(child, depth: depth - 1, indent: indent + 1, into: &lines)
         }
+    }
+}
+
+// MARK: - Open a MIDI file as a new project
+
+private struct OpenedMIDIResult: Encodable {
+    struct Track: Encodable {
+        let index: Int
+        let name: String
+        /// The patch Logic chose from the file's program number, before any rename.
+        let instrument: String
+    }
+    let file: String
+    let project: String
+    let tempo: Double
+    let tracks: [Track]
+    let warnings: [String]
+}
+
+extension AccessibilityChannel {
+    /// Hands the file to Logic the way a double-click in Finder does (no open panel), waits
+    /// for the new project's window and tracks, names the tracks after the file's parts,
+    /// and reads back what Logic made of it.
+    func openMIDIFile(params: [String: String]) async -> ChannelResult {
+        guard let path = params["path"] else { return .error("Missing 'path'") }
+        let before = AXLogicProElements.mainWindow()
+        let open = Process()
+        open.executableURL = URL(fileURLWithPath: "/usr/bin/open")
+        open.arguments = ["-b", ServerConfig.logicProBundleID, path]
+        do {
+            try open.run()
+            open.waitUntilExit()
+        } catch {
+            return .error("Could not hand \(path) to Logic: \(error.localizedDescription)")
+        }
+        guard open.terminationStatus == 0 else { return .error("macOS could not open \(path) in Logic") }
+
+        // A new project brings a new main window. Logic first closes the open project
+        // and, when it has changes, waits for the person to answer its save prompt.
+        var count = 0
+        var steady = 0
+        for _ in 0..<200 {
+            do { try await Task.sleep(for: .milliseconds(100)) } catch { return .error("Cancelled") }
+            guard let window = AXLogicProElements.mainWindow(), before.map({ !CFEqual($0, window) }) ?? true else { continue }
+            let now = AXLogicProElements.allTrackHeaders().count
+            steady = (now > 0 && now == count) ? steady + 1 : 0
+            count = now
+            if steady >= 5 { break }
+        }
+        guard steady >= 5 else {
+            return .terminalError("""
+                Logic has not opened \(path) within 20 s. It closes the open project first: if it is \
+                asking whether to save that project, the person at the Mac has to answer, and the MIDI \
+                file opens after that. Read logic://tracks to check.
+                """)
+        }
+
+        var warnings: [String] = []
+        let headers = AXLogicProElements.allTrackHeaders()
+        let instruments = headers.enumerated().map { AXValueExtractors.extractTrackState(from: $1, index: $0).name }
+        var names: [String] = []
+        if let raw = params["names"], let data = raw.data(using: .utf8) {
+            names = (try? JSONDecoder().decode([String].self, from: data)) ?? []
+        }
+        if !names.isEmpty {
+            if names.count == headers.count {
+                for (index, name) in names.enumerated() where instruments[index] != name {
+                    let renamed = await renameTrack(params: ["index": String(index), "name": name])
+                    if !renamed.isSuccess { warnings.append("Track \(index) keeps the name '\(instruments[index])': \(renamed.message)") }
+                }
+            } else {
+                warnings.append("The file has \(names.count) parts but Logic made \(headers.count) tracks, so tracks were not renamed")
+            }
+        }
+
+        let tracks = AXLogicProElements.allTrackHeaders().enumerated().map { index, header in
+            OpenedMIDIResult.Track(index: index,
+                                   name: AXValueExtractors.extractTrackState(from: header, index: index).name,
+                                   instrument: instruments.indices.contains(index) ? instruments[index] : "")
+        }
+        let tempo = AXLogicProElements.getTransportBar().map { AXValueExtractors.extractTransportState(from: $0).tempo } ?? 0
+        if let wanted = params["tempo"].flatMap(Double.init), abs(wanted - tempo) > 0.01 {
+            warnings.append("Logic shows \(tempo) BPM, not the file's \(wanted)")
+        }
+        let project = AXLogicProElements.mainWindow().flatMap(AXHelpers.getTitle) ?? ""
+        return encodeResult(OpenedMIDIResult(file: path, project: project, tempo: tempo, tracks: tracks, warnings: warnings))
     }
 }

@@ -95,7 +95,7 @@ Each command routes through the fastest available channel, with automatic fallba
 | `logic_midi` | send_note, send_cc, send_chord, mmc_play... | `logic_midi("send_note", {note: 60, velocity: 100, channel: 1, duration_ms: 500})` |
 | `logic_edit` | undo, redo, cut, copy, paste, quantize, split... | `logic_edit("quantize", {value: "1/16"})` |
 | `logic_navigate` | toggle_view, zoom_to_fit, create_marker | `logic_navigate("toggle_view", {view: "mixer"})` |
-| `logic_project` | new, open, save, save_as, close, launch, quit | `logic_project("open", {path: "/path/to/song.logicx"})` |
+| `logic_project` | new, open, open_midi, save, save_as, close, launch, quit | `logic_project("open", {path: "/path/to/song.logicx"})` |
 | `logic_system` | health, permissions, refresh_cache, help | `logic_system("help", {category: "transport"})` |
 
 ### Resources (7 URIs — zero context cost)

@@ -27,6 +27,9 @@ struct ProjectDispatcher {
             )
             return CallTool.Result(content: [.text(result.message)], isError: !result.isSuccess)
 
+        case "open_midi":
+            return await openMIDI(params: params, router: router)
+
         case "save":
             let result = await router.route(operation: "project.save")
             return CallTool.Result(content: [.text(result.message)], isError: !result.isSuccess)
@@ -81,10 +84,63 @@ struct ProjectDispatcher {
 
         default:
             return CallTool.Result(
-                content: [.text("Unknown project command: \(command). Available: new, open, save, save_as, close, launch, quit")],
+                content: [.text("Unknown project command: \(command). Available: new, open, open_midi, save, save_as, close, launch, quit")],
                 isError: true
             )
         }
+    }
+
+    /// Opens a MIDI file in Logic as a new project: an existing file ({path}) or one
+    /// written here from {tempo, time_signature, tracks}. Logic closes the open project
+    /// first and asks to save it if it has changes.
+    private static func openMIDI(params: [String: Value], router: ChannelRouter) async -> CallTool.Result {
+        func failure(_ message: String) -> CallTool.Result {
+            CallTool.Result(content: [.text(message)], isError: true)
+        }
+        var routed: [String: String] = [:]
+        if let raw = params["path"]?.stringValue {
+            guard params["tracks"] == nil else { return failure("Give either path (an existing .mid) or tracks, not both") }
+            let path = (raw as NSString).expandingTildeInPath
+            guard ["mid", "midi"].contains(URL(fileURLWithPath: path).pathExtension.lowercased()) else {
+                return failure("path must point to a .mid file")
+            }
+            guard FileManager.default.fileExists(atPath: path) else { return failure("path does not exist: \(path)") }
+            routed["path"] = path
+        } else {
+            let song: MIDIFileSong
+            switch MIDIFile.song(from: params) {
+            case .success(let parsed): song = parsed
+            case .failure(let message): return failure(message)
+            }
+            let url: URL
+            if let raw = params["file"]?.stringValue {
+                url = URL(fileURLWithPath: (raw as NSString).expandingTildeInPath)
+                guard url.pathExtension.lowercased() == "mid" else { return failure("file must end in .mid") }
+                var isDirectory = ObjCBool(false)
+                guard FileManager.default.fileExists(atPath: url.deletingLastPathComponent().path, isDirectory: &isDirectory),
+                      isDirectory.boolValue else {
+                    return failure("file's folder does not exist: \(url.deletingLastPathComponent().path)")
+                }
+            } else {
+                let folder = FileManager.default.temporaryDirectory.appendingPathComponent("LogicProMCP-MIDI", isDirectory: true)
+                try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+                let stamp = ISO8601DateFormatter().string(from: Date()).replacingOccurrences(of: ":", with: "-")
+                url = folder.appendingPathComponent("song-\(stamp).mid")
+            }
+            do {
+                try MIDIFile.encode(song).write(to: url)
+            } catch {
+                return failure("Could not write \(url.path): \(error.localizedDescription)")
+            }
+            routed["path"] = url.path
+            routed["tempo"] = String(song.tempo)
+            if params["rename"]?.boolValue != false,
+               let names = try? JSONEncoder().encode(song.tracks.map(\.name)) {
+                routed["names"] = String(data: names, encoding: .utf8)
+            }
+        }
+        let result = await router.route(operation: "project.open_midi", params: routed)
+        return CallTool.Result(content: [.text(result.message)], isError: !result.isSuccess)
     }
 
     private static func runAppleScript(_ script: String) throws -> Bool {

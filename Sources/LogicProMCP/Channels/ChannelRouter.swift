@@ -118,6 +118,7 @@ actor ChannelRouter {
         "project.save_as":            [.appleScript],
         "project.close":              [.cgEvent, .appleScript],
         "project.get_info":           [.accessibility],
+        "project.open_midi":          [.accessibility],
         "project.bounce":             [.cgEvent, .accessibility],
         "project.is_running":         [],  // No channel needed — pure process check
 

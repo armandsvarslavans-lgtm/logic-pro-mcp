@@ -44,6 +44,20 @@ Accessibility (AX), AppleScript, CGEvent, CoreMIDI, OSC, and **MackieControl** (
   Commands: status, press, strip, vpot, set_vpot, fader, arm, mute, solo, select, pan, volume,
   plugins, insert_plugin, params, set_param.
 
+- **`logic_project open_midi`**: writes notes to a Standard MIDI File (`MIDI/MIDIFile.swift`, pure,
+  tests in `MIDIFileTests.swift`) or takes an existing `.mid`, hands it to Logic with
+  `open -b com.apple.logic10` and reads back the tracks, the patch Logic chose and the tempo
+  (`openMIDIFile` at the end of `AccessibilityChannel.swift`); renames tracks to the part names.
+
+## MIDI files in Logic: facts learned (15 Dec 2026)
+- File > Import > MIDI File… opens a panel that runs **in a separate macOS process**
+  (open/save panel service), not in Logic: computer use may not act on it, so the server does not drive it.
+- Opening a `.mid` (Finder double-click / `open`) makes it the project: Logic **closes the open project
+  first** and, if it has changes, asks to save it (the person answers). An unchanged project closes silently.
+- Logic picks instruments by General MIDI program: 0 "Studio Grand", 33 "Simple Foundation" (bass),
+  channel 10 the "SoCal" drum kit. Track headers show the patch name; regions get the MIDI track name.
+  Tempo and meter come from the file's conductor track (no tempo event = 120 BPM).
+
 ## Mackie surface: facts learned on the real Logic (keep these)
 - Setup: Logic > Control Surfaces > Setup, one Mackie Control with Output and Input Port
   "LogicProMCP Mackie". **Only one Mackie Control**: several side by side form one wide
@@ -85,10 +99,12 @@ Accessibility (AX), AppleScript, CGEvent, CoreMIDI, OSC, and **MackieControl** (
    tracks instead. Threshold is on page 1 (set to -18 dB and verified, 15 Dec 2026), so paging is still untested;
    try a page-2 Compressor parameter such as Knee.
 3. Fader scale on the surface (0..1 of travel) is not yet compared with Logic's dB readout.
-4. Project state when these notes were written: unsaved "Untitled", 160 BPM, 10 audio tracks
+4. `open_midi`'s Accessibility half (wait for the new window, rename, read back) has not yet run on
+   the real Logic: it needs the installed binary. The file writing and Logic's handling of the file are tested.
+5. Drum test project (saved 15 Dec 2026 as `~/Music/Logic/claude test.logicx`): 160 BPM, 10 audio tracks
    Kick In, Kick Out, Snare Top, Snare Bottom, Hi-Hat, Tom 1, Tom 2, Floor Tom, OH L (pan -64),
    OH R (pan +63), inputs 1-10, all armed. A Parametric EQ (+3 dB at 200 Hz) sits on Snare
-   Top slot 1 from testing; ask before removing.
+   Top slot 1 and a Compressor (Threshold -18 dB) on Kick In slot 1 from testing; ask before removing.
 
 ## Working rules
 - Verify every change against Logic (surface readback, AX, or a screenshot) before calling it

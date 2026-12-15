@@ -232,16 +232,24 @@ public enum LogicProTools {
         name: "logic_project",
         title: "Logic Pro projects",
         description: """
-            Open, save and close Logic Pro projects and start or quit Logic: new, open, save, \
-            save_as, close, launch, quit. open and save_as take a path to a .logicx project. \
-            close and quit can leave Logic's save prompt open for the person at the Mac to answer. \
-            To read the project name, sample rate and time signature, read logic://project/info.
+            Open, save and close Logic Pro projects and start or quit Logic: new, open, open_midi, \
+            save, save_as, close, launch, quit. open and save_as take a path to a .logicx project. \
+            open_midi writes notes to a MIDI file (or takes an existing .mid) and opens it as a new \
+            project with one instrument track per part, chosen by General MIDI program; it reads back \
+            the tracks and tempo. Logic closes the open project for it, asking to save it if changed. \
+            close, quit and open_midi can leave Logic's save prompt open for the person at the Mac to \
+            answer. To read the project name, sample rate and time signature, read logic://project/info.
             """,
         inputSchema: schema(
-            commands: ["new", "open", "save", "save_as", "close", "launch", "quit"],
+            commands: ["new", "open", "open_midi", "save", "save_as", "close", "launch", "quit"],
             params: """
                 open: {path} to an existing .logicx project. save_as: {path} ending in .logicx in an \
-                existing folder. Other commands take no params.
+                existing folder. open_midi: {path} to a .mid, or {tempo?: BPM (default 120), \
+                time_signature?: "4/4", tracks: [{name, program?: 0-127 General MIDI, drums?: true for \
+                the GM drum kit, channel?: 1-16, notes: [[pitch, start, length, velocity?], ...]}], \
+                file?: where to keep the .mid, rename?: false keeps Logic's patch names}; pitch is \
+                0-127 or a name like "C3" (middle C, 60), start and length are beats (quarter notes) \
+                from bar 1. Other commands take no params.
                 """
         ),
         annotations: .init(destructiveHint: true, openWorldHint: false)

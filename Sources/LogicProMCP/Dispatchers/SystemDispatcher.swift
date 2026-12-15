@@ -196,6 +196,8 @@ struct SystemDispatcher {
                 logic_project commands:
                   new               -> {} — Create new project
                   open              -> { path: String } — Open .logicx file
+                  open_midi         -> { path: ".mid" } or { tempo?, time_signature?: "4/4", tracks: [{ name, program?: 0-127 (General MIDI), drums?: Bool, channel?: 1-16, notes: [[pitch, start, length, velocity?]] }], file?: ".mid path", rename?: Bool }
+                                       — Opens the MIDI file as a NEW project (Logic closes the open one and may ask to save it). pitch 0-127 or "C3" (middle C = 60); start/length in beats from bar 1. Logic picks an instrument per track from program (drums: true = GM drum kit); tracks are renamed to the part names unless rename: false. Returns tracks, the patches Logic chose, and the tempo it shows.
                   save              -> {} — Save current project
                   save_as           -> { path: String } — Save to new path
                   close             -> {} — Close project
