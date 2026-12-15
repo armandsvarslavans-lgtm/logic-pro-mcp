@@ -43,6 +43,7 @@ actor ChannelRouter {
         "track.set_mute":             [.accessibility],
         "track.set_solo":             [.accessibility],
         "track.set_arm":              [.accessibility],
+        "track.set_arm_many":         [.accessibility],
         "track.duplicate":            [.cgEvent],
         "track.set_color":            [.accessibility],
         "track.create_stack":         [.accessibility],
@@ -91,6 +92,8 @@ actor ChannelRouter {
         "nav.delete_marker":          [.cgEvent, .accessibility],
         "nav.rename_marker":          [.accessibility],
         "nav.get_markers":            [.accessibility],
+        "nav.menu":                   [.accessibility],
+        "system.ax_dump":             [.accessibility],
         "nav.zoom_to_fit":            [.cgEvent],
         "nav.set_zoom_level":         [.cgEvent],
 

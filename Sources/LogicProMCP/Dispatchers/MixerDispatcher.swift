@@ -52,9 +52,47 @@ struct MixerDispatcher {
             let result = await router.route(operation: "mixer.set_master_volume", params: level)
             return CallTool.Result(content: [.text(result.message)], isError: !result.isSuccess)
 
+        case "set_input":
+            let track: Int
+            switch InputValidation.int(params, keys: ["track", "index"], range: 0...999_999, label: "track") {
+            case .success(let parsed): track = parsed
+            case .failure(let message): return error(message)
+            }
+            let target: String
+            if let number = params["input"]?.intValue {
+                guard (1...256).contains(number) else { return error("input must be between 1 and 256") }
+                target = "Input \(number)"
+            } else if let text = params["input"]?.stringValue, !text.isEmpty {
+                target = StripIO.inputTarget(text)
+            } else {
+                return error("input is required: a number such as 4, a range such as \"1-2\", or \"none\"")
+            }
+            let result = await router.route(
+                operation: "mixer.set_input",
+                params: ["track": String(track), "target": target]
+            )
+            return CallTool.Result(content: [.text(result.message)], isError: !result.isSuccess)
+
+        case "set_output":
+            let track: Int
+            let output: String
+            switch InputValidation.int(params, keys: ["track", "index"], range: 0...999_999, label: "track") {
+            case .success(let parsed): track = parsed
+            case .failure(let message): return error(message)
+            }
+            switch InputValidation.string(params, keys: ["output", "name"], maxLength: 255, label: "output") {
+            case .success(let parsed): output = parsed
+            case .failure(let message): return error(message)
+            }
+            let result = await router.route(
+                operation: "mixer.set_output",
+                params: ["track": String(track), "target": output]
+            )
+            return CallTool.Result(content: [.text(result.message)], isError: !result.isSuccess)
+
         default:
             return CallTool.Result(
-                content: [.text("Unknown mixer command: \(command). Available: set_volume, set_pan, set_master_volume")],
+                content: [.text("Unknown mixer command: \(command). Available: set_volume, set_pan, set_master_volume, set_input, set_output")],
                 isError: true
             )
         }

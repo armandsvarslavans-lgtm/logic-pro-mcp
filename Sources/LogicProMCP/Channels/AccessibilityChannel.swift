@@ -65,6 +65,8 @@ actor AccessibilityChannel: Channel {
             return await setTrackToggle(params: params, button: "Solo", stateKey: "soloed")
         case "track.set_arm":
             return await setTrackToggle(params: params, button: "Record", stateKey: "armed")
+        case "track.set_arm_many":
+            return await setArmMany(params: params)
         case "track.rename":
             return await renameTrack(params: params)
         case "track.set_color":
@@ -93,14 +95,20 @@ actor AccessibilityChannel: Channel {
             return setMasterVolume(params: params)
         case "mixer.set_send":
             return .error("Send adjustment not yet implemented via AX")
-        case "mixer.set_input", "mixer.set_output":
-            return .error("I/O routing not yet implemented via AX")
+        case "mixer.set_input":
+            return await setStripIO(params: params, slot: .input)
+        case "mixer.set_output":
+            return await setStripIO(params: params, slot: .output)
         case "mixer.toggle_eq":
             return .error("EQ toggle not yet implemented via AX")
         case "mixer.reset_strip":
             return .error("Strip reset not yet implemented via AX")
 
         // MARK: - Navigation
+        case "nav.menu":
+            return await pressMenuPath(params: params)
+        case "system.ax_dump":
+            return dumpAX(params: params)
         case "nav.get_markers":
             return .error("Marker reading not yet implemented via AX")
         case "nav.rename_marker":
@@ -1008,6 +1016,275 @@ enum AccessibilityError: Error, CustomStringConvertible {
         switch self {
         case .notTrusted:
             return "Process is not trusted for Accessibility. Add it in System Preferences > Privacy & Security > Accessibility."
+        }
+    }
+}
+
+// MARK: - Arm many tracks, strip input/output, menu commands, AX dump
+
+extension AccessibilityChannel {
+    /// Record-arm (or disarm) several tracks at once. Logic leaves only one
+    /// track armed when each is armed on its own, but a click on the R button
+    /// of a selected track applies to the whole selection, so select, click once, read back.
+    func setArmMany(params: [String: String]) async -> ChannelResult {
+        guard let desired = params["armed"].flatMap(Bool.init) else {
+            return .error("Missing or invalid 'enabled' parameter")
+        }
+        let rows: [Int]
+        switch await resolveTargets(params) {
+        case .success(let resolved): rows = resolved
+        case .failure(let failure): return .error(failure.message)
+        }
+        let state = { (row: Int) -> Bool? in
+            AXLogicProElements.findTrackArmButton(trackIndex: row)
+                .flatMap { AXValueExtractors.toggleState(AXHelpers.getValue($0)) }
+        }
+        let wrong = { rows.filter { state($0) != desired } }
+        let reply = { (changed: Bool) in
+            ChannelResult.success("{\"tracks\":\(rows),\"armed\":\(desired),\"changed\":\(changed)}")
+        }
+        if wrong().isEmpty { return reply(false) }
+        guard await ProcessUtils.ensureLogicFrontmost() else {
+            return .error("Could not bring Logic Pro to the front to arm tracks")
+        }
+        guard let row = wrong().first(where: { state($0) != nil }),
+              let button = AXLogicProElements.findTrackArmButton(trackIndex: row),
+              let frame = AXHelpers.frame(button) else {
+            return .error("Cannot read or locate the Record buttons of tracks \(rows)")
+        }
+        let point = CGPoint(x: frame.midX, y: frame.midY)
+        guard Self.isOnTop(button, at: point) else {
+            return .error("Something is covering the Record button of track \(row); close it and try again")
+        }
+        guard Self.click(at: point) else { return .error("Could not click the Record button of track \(row)") }
+        for _ in 0..<30 where !wrong().isEmpty {
+            do { try await Task.sleep(for: .milliseconds(50)) } catch { return .error("Cancelled") }
+        }
+        let remaining = wrong()
+        if remaining.isEmpty { return reply(true) }
+        return .error("Clicked Record on track \(row) but tracks \(remaining) are still \(desired ? "not armed" : "armed"); read logic://tracks to check")
+    }
+
+    // MARK: Strip input / output
+
+    /// Choose the input or output of a mixer strip from its slot menu, then read the slot back.
+    func setStripIO(params: [String: String], slot: StripIO.Slot) async -> ChannelResult {
+        let label = slot == .input ? "input" : "output"
+        guard let indexStr = params["track"], let index = Int(indexStr) else {
+            return .error("Missing or invalid 'track' parameter")
+        }
+        guard let target = params["target"], !target.isEmpty else {
+            return .error("Missing \(label) to choose")
+        }
+        guard let window = AXLogicProElements.mainWindow(),
+              let mixer = AXLogicProElements.getMixerArea(in: window) else { return .error(Self.mixerClosedMessage) }
+        guard let rail = AXLogicProElements.getTrackHeaders(in: window) else {
+            return .error("Cannot locate Logic's track list")
+        }
+        let headers = AXHelpers.getChildren(rail)
+        guard let binding = MixerStripTarget.track(
+            index: index, trackNames: headers.map(AXValueExtractors.extractTrackName),
+            stripNames: AXHelpers.getChildren(mixer).map(AXLogicProElements.stripName)
+        ) else {
+            return .error("Cannot match track \(index) to a unique mixer strip. Check logic://tracks and the Mixer in Tracks view.")
+        }
+        let name = "'\(binding.name)' (track \(index))"
+        let slotButton = { () -> AXUIElement? in
+            guard AXLogicProElements.isMainWindow(window),
+                  let strip = binding.resolve(in: AXHelpers.getChildren(mixer), name: AXLogicProElements.stripName)
+            else { return nil }
+            return Self.stripSlotButton(in: strip, slot: slot)
+        }
+        guard let button = slotButton() else {
+            let seen = Self.stripButtonSummary(binding: binding, mixer: mixer)
+            return .error("Cannot find the \(label) slot of \(name). Buttons seen in the strip: \(seen). Run logic_system ax_dump for this track and report the output.")
+        }
+        let reading = { () -> String? in slotButton().flatMap(Self.slotText) }
+        let done = { (changed: Bool) in
+            ChannelResult.success("{\"track\":\(index),\"\(label)\":\"\(reading() ?? target)\",\"changed\":\(changed)}")
+        }
+        if StripIO.matches(slotText: reading(), target: target) { return done(false) }
+        guard await ProcessUtils.ensureLogicFrontmost() else {
+            return .error("Could not bring Logic Pro to the front to change the \(label)")
+        }
+        guard await Self.openSlotMenu(button) else {
+            return .error("Logic did not open the \(label) menu of \(name)")
+        }
+        var found = Self.findMenuItem(titled: target, in: Self.openMenus(of: button))
+        // The choice may sit one level down, in a submenu such as Input or Bus.
+        for parentTitle in ["Input", "Output", "Bus", "Mono", "Stereo"] where found == nil {
+            guard let parent = Self.findMenuItem(titled: parentTitle, in: Self.openMenus(of: button)) else { continue }
+            AXHelpers.performAction(parent, kAXPressAction)
+            do { try await Task.sleep(for: .milliseconds(200)) } catch { return .error("Cancelled") }
+            found = Self.findMenuItem(titled: target, in: Self.openMenus(of: button))
+        }
+        guard let item = found else {
+            let offered = Self.menuTitles(in: Self.openMenus(of: button))
+            Self.closeMenus(of: button)
+            return .error("The \(label) menu of \(name) has no \"\(target)\". It offers: \(offered)")
+        }
+        AXHelpers.performAction(item, kAXPressAction)
+        if await Self.waitForText(reading, matching: target) { return done(true) }
+        // Some Logic menus ignore AXPress, so click the item if it is still showing and on top.
+        if let frame = AXHelpers.frame(item) {
+            let point = CGPoint(x: frame.midX, y: frame.midY)
+            if Self.isOnTop(item, at: point), Self.click(at: point), await Self.waitForText(reading, matching: target) {
+                return done(true)
+            }
+        }
+        Self.closeMenus(of: button)
+        return .error("Chose \"\(target)\" for the \(label) of \(name) but Logic shows \"\(reading() ?? "unknown")\"")
+    }
+
+    private static func slotText(_ element: AXUIElement) -> String? {
+        if let title = AXHelpers.getTitle(element), !title.isEmpty { return title }
+        if let value = AXHelpers.getValue(element) as? String, !value.isEmpty { return value }
+        return nil
+    }
+
+    private static let slotButtonRoles: Set<String> = [kAXButtonRole, kAXPopUpButtonRole, kAXMenuButtonRole]
+
+    private static func stripButtons(in strip: AXUIElement) -> [(element: AXUIElement, candidate: StripIO.Candidate)] {
+        AXHelpers.findAllDescendants(of: strip, maxDepth: 6).compactMap { element in
+            guard let role = AXHelpers.getRole(element), slotButtonRoles.contains(role),
+                  let frame = AXHelpers.frame(element) else { return nil }
+            let text = slotText(element)
+            let description = AXHelpers.getDescription(element)
+            guard text != nil || description != nil else { return nil }
+            return (element, StripIO.Candidate(y: frame.minY, description: description, text: text))
+        }
+    }
+
+    private static func stripSlotButton(in strip: AXUIElement, slot: StripIO.Slot) -> AXUIElement? {
+        let buttons = stripButtons(in: strip)
+        guard let pick = StripIO.pick(slot, among: buttons.map(\.candidate)) else { return nil }
+        return buttons[pick].element
+    }
+
+    private static func stripButtonSummary(binding: MixerStripTarget, mixer: AXUIElement) -> String {
+        guard let strip = binding.resolve(in: AXHelpers.getChildren(mixer), name: AXLogicProElements.stripName) else {
+            return "none"
+        }
+        let shown = stripButtons(in: strip).map { "\"\($0.candidate.text ?? "")\"/\($0.candidate.description ?? "")" }
+        return shown.isEmpty ? "none" : shown.joined(separator: ", ")
+    }
+
+    /// Open a slot's popup menu: AXPress first, then a real click when Logic ignores it.
+    private static func openSlotMenu(_ button: AXUIElement) async -> Bool {
+        AXHelpers.performAction(button, kAXPressAction)
+        if await waitForMenu(button) { return true }
+        guard let frame = AXHelpers.frame(button) else { return false }
+        let point = CGPoint(x: frame.midX, y: frame.midY)
+        guard isOnTop(button, at: point), click(at: point) else { return false }
+        return await waitForMenu(button)
+    }
+
+    private static func waitForMenu(_ button: AXUIElement) async -> Bool {
+        for _ in 0..<20 {
+            if !openMenus(of: button).isEmpty { return true }
+            do { try await Task.sleep(for: .milliseconds(50)) } catch { return false }
+        }
+        return false
+    }
+
+    /// Popup menus that are open now: children of the button, or menus Logic shows in its windows.
+    /// The menu bar's own menus are never included because they are not under a window.
+    private static func openMenus(of button: AXUIElement) -> [AXUIElement] {
+        var menus = AXHelpers.getChildren(button).filter { AXHelpers.getRole($0) == kAXMenuRole }
+        if let app = AXLogicProElements.appRoot() {
+            menus += AXHelpers.getChildren(app).filter { AXHelpers.getRole($0) == kAXMenuRole }
+            let windows: [AXUIElement] = AXHelpers.getAttribute(app, kAXWindowsAttribute) ?? []
+            for window in windows {
+                menus += AXHelpers.findAllDescendants(of: window, role: kAXMenuRole, maxDepth: 4)
+            }
+        }
+        return menus.filter { !AXHelpers.getChildren($0).isEmpty }
+    }
+
+    private static func findMenuItem(titled title: String, in menus: [AXUIElement]) -> AXUIElement? {
+        for menu in menus {
+            if let hit = AXHelpers.findDescendant(of: menu, role: kAXMenuItemRole, title: title, maxDepth: 6) {
+                return hit
+            }
+        }
+        return nil
+    }
+
+    private static func menuTitles(in menus: [AXUIElement]) -> String {
+        let titles = menus.flatMap { AXHelpers.findAllDescendants(of: $0, role: kAXMenuItemRole, maxDepth: 6) }
+            .compactMap { AXHelpers.getTitle($0) }.filter { !$0.isEmpty }
+        return titles.isEmpty ? "nothing readable" : titles.prefix(40).joined(separator: ", ")
+    }
+
+    private static func closeMenus(of button: AXUIElement) {
+        for menu in openMenus(of: button) { AXHelpers.performAction(menu, kAXCancelAction) }
+    }
+
+    private static func waitForText(_ reading: () -> String?, matching target: String) async -> Bool {
+        for _ in 0..<20 {
+            if StripIO.matches(slotText: reading(), target: target) { return true }
+            do { try await Task.sleep(for: .milliseconds(50)) } catch { return false }
+        }
+        return false
+    }
+
+    // MARK: Menu bar command
+
+    /// Press any menu bar item by its path. Logic's own check decides what is enabled;
+    /// the result is "pressed", not a confirmed change, because menu items differ too much to read back.
+    func pressMenuPath(params: [String: String]) async -> ChannelResult {
+        guard let raw = params["path"], let data = raw.data(using: .utf8),
+              let path = try? JSONDecoder().decode([String].self, from: data), path.count >= 1 else {
+            return .error("Missing 'path': the menu titles from the menu bar down, e.g. [\"Track\", \"New Audio Track\"]")
+        }
+        if let last = path.last, last.lowercased().hasPrefix("quit") {
+            return .error("Quitting Logic is not offered here; use logic_project quit")
+        }
+        if let failure = await pressMenu(path) { return .error(failure) }
+        return .success("{\"pressed\":\(raw)}")
+    }
+
+    // MARK: Accessibility tree dump
+
+    /// A readable dump of part of Logic's Accessibility tree, so a missing control can be
+    /// found from a tool call instead of a guess: part "strip" or "header" for one track, or "window".
+    func dumpAX(params: [String: String]) -> ChannelResult {
+        let depth = min(max(Int(params["depth"] ?? "") ?? 5, 1), 9)
+        let part = params["part"] ?? "strip"
+        let root: AXUIElement?
+        switch part {
+        case "window":
+            root = AXLogicProElements.mainWindow()
+        case "strip", "header":
+            guard let indexStr = params["track"], let index = Int(indexStr) else {
+                return .error("part \(part) needs 'track'")
+            }
+            if part == "header" {
+                root = AXLogicProElements.findTrackHeader(at: index)
+            } else {
+                let strips = AXLogicProElements.getMixerArea().map(AXHelpers.getChildren) ?? []
+                root = strips.indices.contains(index) ? strips[index] : nil
+            }
+        default:
+            return .error("part must be strip, header or window")
+        }
+        guard let root else { return .error("Nothing found for part \(part); for strip, open the Mixer (press X)") }
+        var lines: [String] = []
+        Self.dump(root, depth: depth, indent: 0, into: &lines)
+        let capped = lines.count > 400
+        return .success((capped ? Array(lines.prefix(400)) + ["... cut at 400 lines; lower depth"] : lines).joined(separator: "\n"))
+    }
+
+    private static func dump(_ element: AXUIElement, depth: Int, indent: Int, into lines: inout [String]) {
+        guard depth > 0, lines.count <= 400 else { return }
+        let frame = AXHelpers.frame(element).map { "[\(Int($0.minX)),\(Int($0.minY)) \(Int($0.width))x\(Int($0.height))]" } ?? ""
+        let value = (AXHelpers.getValue(element) as? String) ?? ""
+        let actionList = actions(element).joined(separator: ",")
+        lines.append(String(repeating: "  ", count: indent)
+            + "\(AXHelpers.getRole(element) ?? "?") title=\"\(AXHelpers.getTitle(element) ?? "")\""
+            + " desc=\"\(AXHelpers.getDescription(element) ?? "")\" value=\"\(value)\" \(frame) {\(actionList)}")
+        for child in AXHelpers.getChildren(element) {
+            dump(child, depth: depth - 1, indent: indent + 1, into: &lines)
         }
     }
 }

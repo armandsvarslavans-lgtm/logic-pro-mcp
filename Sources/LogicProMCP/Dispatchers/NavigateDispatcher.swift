@@ -41,9 +41,22 @@ struct NavigateDispatcher {
             let result = await router.route(operation: operation)
             return CallTool.Result(content: [.text(result.message)], isError: !result.isSuccess)
 
+        case "menu":
+            guard let items = params["path"]?.arrayValue?.compactMap(\.stringValue), !items.isEmpty,
+                  items.count == params["path"]?.arrayValue?.count,
+                  items.allSatisfy({ !$0.isEmpty && $0.count <= 255 }), items.count <= 8,
+                  let data = try? JSONEncoder().encode(items), let encoded = String(data: data, encoding: .utf8) else {
+                return CallTool.Result(
+                    content: [.text("menu needs path: the menu titles from the menu bar down, e.g. [\"Track\", \"New Audio Track\"]")],
+                    isError: true
+                )
+            }
+            let result = await router.route(operation: "nav.menu", params: ["path": encoded])
+            return CallTool.Result(content: [.text(result.message)], isError: !result.isSuccess)
+
         default:
             return CallTool.Result(
-                content: [.text("Unknown navigate command: \(command). Available: toggle_view, zoom_to_fit, create_marker")],
+                content: [.text("Unknown navigate command: \(command). Available: toggle_view, zoom_to_fit, create_marker, menu")],
                 isError: true
             )
         }

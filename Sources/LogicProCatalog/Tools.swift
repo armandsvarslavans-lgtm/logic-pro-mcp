@@ -119,7 +119,9 @@ public enum LogicProTools {
                 "flatten_stack", "stack_add", "stack_remove",
             ],
             params: """
-                select: {index} or {name}. rename: {index, name}. mute/solo/arm: {index, enabled}. \
+                select: {index} or {name}. rename: {index, name}. mute/solo/arm: {index, enabled}; arm also \
+                takes {indices: [Int], enabled} or {use_selection: true, enabled} to arm several tracks at once \
+                (armed one at a time, Logic keeps only the last), and checks that every one is set. \
                 delete/duplicate: {index}. set_color: {indices: [Int], color: 1-96} (Logic's palette, \
                 4 rows of 24, top-left is 1). create_stack: {indices: [Int], kind: "folder"|"summing", \
                 name?}. flatten_stack: {index} of the stack's main track. stack_add/stack_remove: \
@@ -134,19 +136,21 @@ public enum LogicProTools {
         name: "logic_mixer",
         title: "Logic Pro mixer",
         description: """
-            Set channel strip levels in the open Logic Pro project: set_volume, set_pan, \
-            set_master_volume. Track indexes are 0-based, as in logic://tracks, and change when \
+            Set channel strip levels and routing in the open Logic Pro project: set_volume, set_pan, \
+            set_master_volume, set_input, set_output. Track indexes are 0-based, as in logic://tracks, and change when \
             tracks are added, removed or stacked, so re-read them before retrying. Values are \
             absolute, not relative. To read current levels and plug-ins, read the logic://mixer \
             resource.
             """,
         inputSchema: schema(
-            commands: ["set_volume", "set_pan", "set_master_volume"],
+            commands: ["set_volume", "set_pan", "set_master_volume", "set_input", "set_output"],
             params: """
                 set_volume: {track, db: -144 to 6} (Logic's dB readout) or {track, value: 0.0-1.0 of \
                 the fader's travel; 0.74 is 0 dB}. set_pan: {track, value: -1.0 left to 1.0 right}. \
-                set_master_volume: {db} or {value}. Needs Logic's Mixer open (press X). Each write is \
-                read back from Logic; the result says the level Logic shows.
+                set_master_volume: {db} or {value}. set_input: {track, input: 4 | "1-2" | "none"} picks \
+                the strip's input slot. set_output: {track, output: "Stereo Out"} picks the output slot \
+                by the name Logic shows in its menu. Needs Logic's Mixer open (press X). Each write is \
+                read back from Logic; the result says the level or slot Logic shows.
                 """
         ),
         annotations: .init(destructiveHint: false, openWorldHint: false)
@@ -208,17 +212,19 @@ public enum LogicProTools {
         description: """
             Change what the open Logic Pro project shows: toggle_view shows or hides the mixer, \
             piano roll, score, step editor, library, inspector or automation; zoom_to_fit fits the \
-            whole project in the window; create_marker adds a marker at the playhead. To move the \
-            playhead, use logic_transport goto_position.
+            whole project in the window; create_marker adds a marker at the playhead; menu presses \
+            any menu bar item by its path. To move the playhead, use logic_transport goto_position.
             """,
         inputSchema: schema(
-            commands: ["toggle_view", "zoom_to_fit", "create_marker"],
+            commands: ["toggle_view", "zoom_to_fit", "create_marker", "menu"],
             params: """
                 toggle_view: {view: "mixer"|"piano_roll"|"score"|"step_editor"|"library"|"inspector"|\
-                "automation"}. create_marker: {name} (default "Marker"). zoom_to_fit takes no params.
+                "automation"}. create_marker: {name} (default "Marker"). menu: {path: ["Track", "New \
+                Audio Track"]}, the menu titles from the menu bar down; the result says it was pressed, \
+                not that anything changed, so check the outcome. zoom_to_fit takes no params.
                 """
         ),
-        annotations: .init(destructiveHint: false, openWorldHint: false)
+        annotations: .init(destructiveHint: true, openWorldHint: false)
     )
 
     public static let project = Tool(
@@ -246,14 +252,16 @@ public enum LogicProTools {
         description: """
             Check that the Logic Pro server can reach Logic, and get help: health (which control \
             channels work, cache age, whether Logic is running), permissions (macOS Accessibility \
-            and Automation status), refresh_cache (marks the server active so its background reads of Logic speed up; it does not wait for a read), help (full param \
+            and Automation status), refresh_cache (marks the server active so its background reads of Logic speed up; it does not wait for a read), ax_dump (a text dump of part \
+            of Logic's Accessibility tree, for finding a control a command cannot reach), help (full param \
             docs for one tool). Call health or permissions first when other tools fail. Changes \
             nothing in Logic.
             """,
         inputSchema: schema(
-            commands: ["health", "permissions", "refresh_cache", "help"],
+            commands: ["health", "permissions", "refresh_cache", "ax_dump", "help"],
             params: """
-                help: {category: "organize"|"transport"|"tracks"|"mixer"|"midi"|"edit"|"navigate"|\
+                ax_dump: {part: "strip"|"header"|"window", track?: Int, depth?: 1-9 (default 5)}; strip \
+                needs the Mixer open. help: {category: "organize"|"transport"|"tracks"|"mixer"|"midi"|"edit"|"navigate"|\
                 "project"|"system"}; leave it out for an overview. Other commands take no params.
                 """
         ),

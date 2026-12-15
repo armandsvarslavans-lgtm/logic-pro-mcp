@@ -102,8 +102,21 @@ struct TrackDispatcher {
             return CallTool.Result(content: [.text(result.message)], isError: !result.isSuccess)
 
         case "arm":
-            let index = params["index"]?.intValue ?? 0
             let enabled = params["enabled"]?.boolValue ?? true
+            // Several tracks at once: Logic leaves only one track armed when each is armed alone.
+            if params["indices"] != nil || params["use_selection"]?.boolValue == true {
+                let targets: [String: String]
+                switch targetParams(params) {
+                case .success(let parsed): targets = parsed
+                case .failure(let message): return error(message)
+                }
+                let result = await router.route(
+                    operation: "track.set_arm_many",
+                    params: targets.merging(["armed": String(enabled)]) { $1 }
+                )
+                return CallTool.Result(content: [.text(result.message)], isError: !result.isSuccess)
+            }
+            let index = params["index"]?.intValue ?? 0
             let result = await router.route(
                 operation: "track.set_arm",
                 params: ["index": String(index), "armed": String(enabled)]

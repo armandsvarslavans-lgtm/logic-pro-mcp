@@ -50,6 +50,14 @@ struct SystemDispatcher {
                 isError: false
             )
 
+        case "ax_dump":
+            var routed: [String: String] = [:]
+            if let part = params["part"]?.stringValue { routed["part"] = part }
+            if let track = params["track"]?.intValue { routed["track"] = String(track) }
+            if let depth = params["depth"]?.intValue { routed["depth"] = String(depth) }
+            let result = await router.route(operation: "system.ax_dump", params: routed)
+            return CallTool.Result(content: [.text(result.message)], isError: !result.isSuccess)
+
         case "help":
             let category = params["category"]?.stringValue ?? "all"
             let helpText = Self.helpText(for: category)
@@ -57,7 +65,7 @@ struct SystemDispatcher {
 
         default:
             return CallTool.Result(
-                content: [.text("Unknown system command: \(command). Available: health, permissions, refresh_cache, help")],
+                content: [.text("Unknown system command: \(command). Available: health, permissions, refresh_cache, ax_dump, help")],
                 isError: true
             )
         }
@@ -97,7 +105,7 @@ struct SystemDispatcher {
                   rename            -> { index: Int, name: String }
                   mute              -> { index: Int, enabled: Bool }
                   solo              -> { index: Int, enabled: Bool }
-                  arm               -> { index: Int, enabled: Bool }
+                  arm               -> { index: Int, enabled: Bool } or { indices: [Int], enabled: Bool } / { use_selection: true, enabled: Bool } to arm several tracks
                   set_color         -> { indices: [Int], color: Int } — 1-96, Logic's palette left to right, top row first
                   create_stack      -> { indices: [Int], kind: "folder"|"summing", name?: String }
                   flatten_stack     -> { index: Int } — Ungroup a stack
@@ -131,6 +139,8 @@ struct SystemDispatcher {
                   set_volume        -> { track: Int, db: Float } (-144 to 6) or { track: Int, value: Float } (0.0-1.0)
                   set_pan           -> { track: Int, value: Float } (-1.0 to 1.0)
                   set_master_volume -> { db: Float } or { value: Float }
+                  set_input         -> { track: Int, input: Int | "1-2" | "none" } — the strip's input slot
+                  set_output        -> { track: Int, output: String } — the strip's output slot, by menu name
 
                 Read state via resource: logic://mixer
                 """
@@ -178,6 +188,7 @@ struct SystemDispatcher {
                                        step_editor, library, inspector, automation)
                   zoom_to_fit       -> {}
                   create_marker     -> { name: String } — At the playhead
+                  menu              -> { path: [String] } — Press a menu bar item, e.g. ["Track", "New Audio Track"]; reports "pressed", not a confirmed change
                 """
 
         case "project":
@@ -200,6 +211,7 @@ struct SystemDispatcher {
                   health            -> {} — Channel status + cache info
                   permissions       -> {} — macOS permission status
                   refresh_cache     -> {} — Force AX re-poll
+                  ax_dump           -> { part: "strip"|"header"|"window", track?: Int, depth?: Int } — Text dump of Logic's Accessibility tree
                   help              -> { category: String } — Param docs per category
 
                 Categories: organize, transport, tracks, mixer, midi, edit, navigate, project, system
