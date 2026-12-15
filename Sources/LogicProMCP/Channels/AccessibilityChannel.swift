@@ -1139,6 +1139,8 @@ extension AccessibilityChannel {
     private static func slotText(_ element: AXUIElement) -> String? {
         if let title = AXHelpers.getTitle(element), !title.isEmpty { return title }
         if let value = AXHelpers.getValue(element) as? String, !value.isEmpty { return value }
+        // Logic 13 shows the slot's choice ("Input 1", "Stereo Out") as the button's description.
+        if let description = AXHelpers.getDescription(element), !description.isEmpty { return description }
         return nil
     }
 

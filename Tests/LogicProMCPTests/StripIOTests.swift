@@ -55,3 +55,17 @@ final class StripIOTests: XCTestCase {
         XCTAssertNil(StripIO.pick(.input, among: impossible))
     }
 }
+
+final class StripIODescriptionTests: XCTestCase {
+    func testLogic13StripButtonsAreFoundByTheirDescriptionText() {
+        // Taken from a real ax_dump: the slot's choice is the button's description.
+        let candidates = [
+            StripIO.Candidate(y: 1008, description: "Stereo Out", text: "Stereo Out"),
+            StripIO.Candidate(y: 981, description: "send button", text: "send button"),
+            StripIO.Candidate(y: 902, description: "Input 1", text: "Input 1"),
+            StripIO.Candidate(y: 819, description: "setting", text: "setting"),
+        ]
+        XCTAssertEqual(StripIO.pick(.input, among: candidates), 2)
+        XCTAssertEqual(StripIO.pick(.output, among: candidates), 0)
+    }
+}
