@@ -103,6 +103,10 @@ Accessibility (AX), AppleScript, CGEvent, CoreMIDI, OSC, and **MackieControl** (
   AXLayoutItem per region (description = region name, frame = position and length). Ruler: AXLayoutArea
   "Tracks time ruler" > AXValueIndicator "Playhead thumb", centered on the playhead. `place` turns
   points into bars from one snapshot: the first region (at its bar) and the playhead parked a bar later.
+- Edit > Paste goes to the focused window **and pane**: a plug-in window swallows it, and after any click in
+  the Mixer (`load_plugin` makes some) it is disabled. `place` sets AXFocused on the Tracks area first and
+  checks that the focus moved (`focusTracksPane`). Raising the window alone was not enough. Verified with the
+  Mixer focused and Serum 2's window on top. A slot's "open" button **toggles** the plug-in window.
 - Track > Delete Track asks "Delete Track and Regions?" in a **separate small window** (Cancel /
   Delete), not a sheet: a click meant for it at window coordinates landed on the Tracks area instead.
 - `logic_tracks mute` reported "Something is covering Mute" and background AXPress on the header's Mute

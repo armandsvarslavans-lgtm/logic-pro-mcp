@@ -125,11 +125,8 @@ actor AccessibilityChannel: Channel {
         // MARK: - Regions
         case "region.snapshot":
             return Self.arrangeSnapshot()
-        case "window.focus_main":
-            guard let window = AXLogicProElements.mainWindow() else { return .error("No Logic Pro project window") }
-            _ = AXHelpers.performAction(window, kAXRaiseAction)
-            _ = AXHelpers.setAttribute(window, kAXMainAttribute, kCFBooleanTrue)
-            return .success("Raised the project window")
+        case "window.focus_tracks":
+            return await Self.focusTracksPane()
         case "region.get_regions":
             return .error("Region reading not yet implemented via AX")
         case "region.select", "region.loop", "region.set_name", "region.move", "region.resize":
@@ -1448,6 +1445,43 @@ extension AccessibilityChannel {
 // MARK: - Tracks area read-back (logic_samples place)
 
 extension AccessibilityChannel {
+    /// Give the Tracks pane the keyboard focus. Edit > Paste goes to the focused window and pane: a
+    /// plug-in window swallows it, and with the Mixer pane focused (after any click there) it is disabled.
+    static func focusTracksPane() async -> ChannelResult {
+        guard let app = AXLogicProElements.appRoot(), let window = AXLogicProElements.mainWindow() else {
+            return .error("No Logic Pro project window")
+        }
+        guard let contents = AXHelpers.findDescendant(of: window, role: kAXGroupRole, description: "Tracks contents", maxDepth: 9) else {
+            return .error("Cannot find the Tracks area (\"Tracks contents\") in Logic's window")
+        }
+        // "Tracks contents" and the elements around it, up to the pane's group "Tracks".
+        func pane(of element: AXUIElement) -> [AXUIElement]? {
+            var chain = [element]
+            while let last = chain.last, chain.count < 12 {
+                if AXHelpers.getRole(last) == kAXGroupRole, AXHelpers.getDescription(last) == "Tracks" { return chain }
+                guard let parent: AXUIElement = AXHelpers.getAttribute(last, kAXParentAttribute) else { return nil }
+                chain.append(parent)
+            }
+            return nil
+        }
+        func focused() -> Bool {
+            guard let front: AXUIElement = AXHelpers.getAttribute(app, kAXFocusedWindowAttribute), CFEqual(front, window),
+                  let element: AXUIElement = AXHelpers.getAttribute(app, kAXFocusedUIElementAttribute) else { return false }
+            return pane(of: element) != nil
+        }
+        if focused() { return .success("The Tracks area has the focus") }
+        _ = AXHelpers.performAction(window, kAXRaiseAction)
+        _ = AXHelpers.setAttribute(window, kAXMainAttribute, kCFBooleanTrue)
+        for element in pane(of: contents) ?? [contents] {
+            guard AXHelpers.setAttribute(element, kAXFocusedAttribute, kCFBooleanTrue) else { continue }
+            for _ in 0..<10 {
+                if focused() { return .success("Moved the focus to the Tracks area") }
+                try? await Task.sleep(for: .milliseconds(50))
+            }
+        }
+        return .error("Could not move Logic's focus to the Tracks area; click an empty spot there and try again")
+    }
+
     /// Lanes, regions, playhead and tempo as JSON (`ArrangeSnapshot`).
     static func arrangeSnapshot() -> ChannelResult {
         guard let window = AXLogicProElements.mainWindow() else { return .error("No Logic Pro project window") }
