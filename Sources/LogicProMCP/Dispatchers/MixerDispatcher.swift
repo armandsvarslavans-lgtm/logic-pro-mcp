@@ -109,6 +109,12 @@ struct MixerDispatcher {
             let result = await router.route(operation: "mixer.load_plugin", params: routed)
             return CallTool.Result(content: [.text(result.message)], isError: !result.isSuccess)
 
+        case "load_preset":
+            return await loadPreset(params, router: router)
+
+        case "presets":
+            return await presets(params, router: router)
+
         case "plugins":
             let kind = params["kind"]?.stringValue ?? "instrument"
             guard let list = InstalledPlugins.list(kind: kind, matching: params["query"]?.stringValue) else {
@@ -118,10 +124,99 @@ struct MixerDispatcher {
 
         default:
             return CallTool.Result(
-                content: [.text("Unknown mixer command: \(command). Available: set_volume, set_pan, set_master_volume, set_input, set_output, load_plugin, plugins")],
+                content: [.text("Unknown mixer command: \(command). Available: set_volume, set_pan, set_master_volume, set_input, set_output, load_plugin, plugins, load_preset, presets")],
                 isError: true
             )
         }
+    }
+
+    /// track and slot as the Accessibility channel takes them.
+    private static func slotParams(_ params: [String: Value]) -> Validation<[String: String]> {
+        let track: Int
+        switch InputValidation.int(params, keys: ["track", "index"], range: 0...999_999, label: "track") {
+        case .success(let parsed): track = parsed
+        case .failure(let message): return .failure(message)
+        }
+        let slot = params["slot"]?.intValue.map(String.init) ?? params["slot"]?.stringValue ?? "instrument"
+        guard PluginSlots.Target(slot) != nil else { return .failure("slot must be \"instrument\" or an insert slot number 1-15") }
+        return .success(["track": String(track), "slot": slot])
+    }
+
+    /// Serum 2 presets are converted to a plug-in setting first; any other name is picked from the
+    /// plug-in's own Setting menu.
+    private static func loadPreset(_ params: [String: Value], router: ChannelRouter) async -> CallTool.Result {
+        var routed: [String: String]
+        switch slotParams(params) {
+        case .success(let parsed): routed = parsed
+        case .failure(let message): return error(message)
+        }
+        let path = params["path"]?.stringValue
+        var name = params["name"]?.stringValue ?? params["preset"]?.stringValue ?? ""
+        guard path != nil || !name.isEmpty else { return error("Give name (the preset's name) or path (a .SerumPreset file)") }
+        guard name.count <= 255 else { return error("name is too long") }
+
+        let plugin = await router.route(operation: "mixer.slot_plugin", params: routed)
+        guard plugin.isSuccess else { return error(plugin.message) }
+        var notes: [String] = []
+        if plugin.message == "Serum 2" {
+            var entry: SerumLibrary.Entry?
+            if let path {
+                let url = URL(fileURLWithPath: (path as NSString).expandingTildeInPath)
+                entry = .init(path: url.path, name: url.deletingPathExtension().lastPathComponent, folder: url.deletingLastPathComponent().lastPathComponent, author: "", tags: [])
+            } else {
+                switch SerumLibrary.pick(name, in: await SerumLibrary.shared.all(refresh: params["refresh"]?.boolValue ?? false)) {
+                case .success(let found): entry = found
+                case .failure(let message): return error(message)
+                }
+            }
+            if let entry {
+                guard let data = FileManager.default.contents(atPath: entry.path) else { return error("Cannot read \(entry.path)") }
+                let preset: SerumPreset
+                do { preset = try SerumPreset(data) } catch { return Self.error("\(entry.path) is \(error.message)") }
+                switch await SerumCheck.run(preset) {
+                case .accepted: notes.append("Serum 2 accepted the converted preset in a test outside Logic.")
+                case .refused(let why): return error("Serum 2 does not take the converted preset '\(entry.name)' (\(why)); nothing was changed in Logic")
+                case .unavailable(let why): notes.append("Not tested outside Logic (\(why)); check that Serum's own window shows the preset.")
+                }
+                routed["shown_as"] = preset.name
+                do { name = try SerumLibrary.install(preset, name: entry.name, folder: entry.folder) } catch { return Self.error("Could not save the setting for Logic: \(error.localizedDescription)") }
+            }
+        } else if path != nil {
+            return error("path works for Serum 2 presets only; this slot holds '\(plugin.message.isEmpty ? "nothing" : plugin.message)'")
+        }
+        routed["setting"] = name
+        if params["close_window"]?.boolValue == false { routed["close_window"] = "false" }
+        let result = await router.route(operation: "mixer.plugin_setting", params: routed)
+        if !result.isSuccess, notes.isEmpty, plugin.message == "Serum 2" {
+            let near = await SerumLibrary.shared.all().filter { $0.matches(name) }.prefix(10).map(\.name)
+            notes.append("No Serum 2 preset is called '\(name)' either" + (near.isEmpty ? "; find one with presets {query}." : "; similar: \(near.joined(separator: ", ")).") )
+            return error(([result.message] + notes).joined(separator: ". "))
+        }
+        return CallTool.Result(content: [.text(([result.message] + (result.isSuccess ? notes : [])).joined(separator: " "))], isError: !result.isSuccess)
+    }
+
+    /// Serum 2's preset library, or with `track` the Setting menu of the plug-in in that slot.
+    private static func presets(_ params: [String: Value], router: ChannelRouter) async -> CallTool.Result {
+        let query = params["query"]?.stringValue ?? ""
+        let limit = min(max(params["limit"]?.intValue ?? 50, 1), 500)
+        if params["track"] != nil || params["index"] != nil {
+            var routed: [String: String]
+            switch slotParams(params) {
+            case .success(let parsed): routed = parsed
+            case .failure(let message): return error(message)
+            }
+            routed["list"] = "true"
+            let result = await router.route(operation: "mixer.plugin_setting", params: routed)
+            guard result.isSuccess else { return error(result.message) }
+            var lines = result.message.components(separatedBy: "\n")
+            let head = lines.removeFirst()
+            let words = query.lowercased().split(separator: " ")
+            let kept = lines.filter { line in words.allSatisfy { line.lowercased().contains($0) } }
+            return CallTool.Result(content: [.text(([head + (query.isEmpty ? "" : ", \(kept.count) match '\(query)'")] + kept.prefix(limit)).joined(separator: "\n"))], isError: false)
+        }
+        let found = await SerumLibrary.shared.all(refresh: params["refresh"]?.boolValue ?? false).filter { $0.matches(query) }
+        let lines = found.prefix(limit).map { "\($0.folder)/\($0.name) [\($0.tags.joined(separator: ", "))]\($0.author.isEmpty ? "" : " by \($0.author)")" }
+        return CallTool.Result(content: [.text((["\(found.count) Serum 2 presets\(query.isEmpty ? "" : " match '\(query)'"), \(lines.count) shown. load_preset takes the name after the last /."] + lines).joined(separator: "\n"))], isError: false)
     }
 
     /// Logic's fader tops out at +6 dB; below about -144 dB it reads -inf.

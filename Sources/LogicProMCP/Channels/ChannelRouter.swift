@@ -60,6 +60,8 @@ actor ChannelRouter {
         "mixer.set_output":           [.accessibility],
         "mixer.set_input":            [.accessibility],
         "mixer.load_plugin":          [.accessibility],
+        "mixer.plugin_setting":       [.accessibility],
+        "mixer.slot_plugin":          [.accessibility],
         "mixer.get_channel_strip":    [.accessibility],
         "mixer.set_master_volume":    [.accessibility],
         "mixer.set_output_volume":    [.accessibility],

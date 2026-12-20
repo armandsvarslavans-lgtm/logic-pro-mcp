@@ -101,6 +101,10 @@ actor AccessibilityChannel: Channel {
             return await setStripIO(params: params, slot: .output)
         case "mixer.load_plugin":
             return await loadPlugin(params: params)
+        case "mixer.plugin_setting":
+            return await pluginSetting(params: params)
+        case "mixer.slot_plugin":
+            return await slotPlugin(params: params)
         case "mixer.toggle_eq":
             return .error("EQ toggle not yet implemented via AX")
         case "mixer.reset_strip":

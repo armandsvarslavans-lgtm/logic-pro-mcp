@@ -137,14 +137,14 @@ public enum LogicProTools {
         title: "Logic Pro mixer",
         description: """
             Set channel strip levels and routing in the open Logic Pro project: set_volume, set_pan, \
-            set_master_volume, set_input, set_output, load_plugin, plugins. load_plugin puts an instrument \
+            set_master_volume, set_input, set_output, load_plugin, plugins, load_preset, presets. load_plugin puts an instrument \
             (e.g. "Serum 2") or effect into a strip's slot by name; plugins lists the installed Audio Units. Track indexes are 0-based, as in logic://tracks, and change when \
             tracks are added, removed or stacked, so re-read them before retrying. Values are \
             absolute, not relative. To read current levels and plug-ins, read the logic://mixer \
             resource.
             """,
         inputSchema: schema(
-            commands: ["set_volume", "set_pan", "set_master_volume", "set_input", "set_output", "load_plugin", "plugins"],
+            commands: ["set_volume", "set_pan", "set_master_volume", "set_input", "set_output", "load_plugin", "plugins", "load_preset", "presets"],
             params: """
                 set_volume: {track, db: -144 to 6} (Logic's dB readout) or {track, value: 0.0-1.0 of \
                 the fader's travel; 0.74 is 0 dB}. set_pan: {track, value: -1.0 left to 1.0 right}. \
@@ -155,7 +155,12 @@ public enum LogicProTools {
                 name: "Serum 2", slot?: "instrument" (default) | insert number 1-15, close_window?: true}: \
                 clicks the slot, searches Logic's plug-in menu for the name and picks the first result, \
                 then reads the slot back (opens the Mixer for it and brings Logic to the front; the mouse \
-                moves). plugins: {kind?: "instrument" (default) | "effect" | "midi_effect" | "all", query?}.
+                moves). plugins: {kind?: "instrument" (default) | "effect" | "midi_effect" | "all", query?}. \
+                load_preset: {track, name: "BA - Sewer Bros", slot?, path?: a .SerumPreset file}: for Serum 2 \
+                converts the preset, checks that Serum accepts it, and loads it; for other plug-ins picks name \
+                from the plug-in's Setting menu. Logic may rename a default-named track after it. presets: \
+                {query?: words in name, folder, tag or author, limit?: 50} lists Serum 2's presets; with {track, \
+                slot?, query?} the Setting menu of the plug-in in that slot.
                 """
         ),
         annotations: .init(destructiveHint: true, openWorldHint: false)

@@ -27,6 +27,18 @@ final class PluginSlotsTests: XCTestCase {
         XCTAssertEqual(fresh.locate(.insert(2)), .failure(.noInsert(2, available: 1)))
     }
 
+    /// An instrument track with nothing on it, as read in Logic 13: the instrument slot is the button "Instrument".
+    func testEmptyInstrumentSlotIsNotTheInsertBelowIt() {
+        let empty = PluginSlots.Layout([E(kind: .emptyInsert, y: 930), E(kind: .slot(plugin: nil), y: 902), E(kind: .midiSlot, y: 874)])
+        XCTAssertEqual(empty.instrument, 1)
+        XCTAssertEqual(empty.inserts, [0])
+        XCTAssertNil(empty.plugin(at: 1))
+        // Should the instrument slot ever go unrecognised, say so rather than use the insert.
+        let unrecognised = PluginSlots.Layout([E(kind: .emptyInsert, y: 930), E(kind: .other, y: 902), E(kind: .midiSlot, y: 874)])
+        XCTAssertEqual(unrecognised.locate(.instrument), .failure(.noInstrumentSlot))
+        XCTAssertEqual(unrecognised.inserts, [0])
+    }
+
     func testInsertNumbersCountEmptiedSlots() {
         XCTAssertEqual(withGap.instrument, 4)
         XCTAssertEqual(withGap.inserts, [3, 2, 0])

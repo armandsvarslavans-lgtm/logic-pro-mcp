@@ -146,6 +146,8 @@ struct SystemDispatcher {
                   load_plugin       -> { track: Int, name: "Serum 2", slot?: "instrument"|1-15, close_window?: true }
                                        — Click the slot, search Logic's plug-in menu for name, pick the first result, read the slot back
                   plugins           -> { kind?: "instrument"|"effect"|"midi_effect"|"all", query? } — Installed Audio Units
+                  load_preset       -> { track: Int, name: String, slot?: "instrument"|1-15, path?: String } — Load a Serum 2 preset, or a setting from the plug-in's Setting menu
+                  presets           -> { query?: String, limit?: 50 } — Serum 2 presets; with { track, slot? } the settings of the plug-in in that slot
                 """
 
         case "midi":

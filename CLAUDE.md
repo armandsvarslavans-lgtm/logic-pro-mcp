@@ -50,6 +50,9 @@ Accessibility (AX), AppleScript, CGEvent, CoreMIDI, OSC, and **MackieControl** (
   FabFilter, Waves...) into a strip's instrument or insert slot by name, or removes one (`name: "none"`);
   `plugins` lists installed Audio Units from macOS's component list. See "Plug-ins by name" below.
 
+- **`logic_mixer load_preset` / `presets`**: searches the Serum 2 preset library and loads a preset, or picks
+  a setting from any plug-in's Setting menu in Logic. See "Presets" below.
+
 - **`logic_project open_midi`**: writes notes to a Standard MIDI File (`MIDI/MIDIFile.swift`, pure,
   tests in `MIDIFileTests.swift`) or takes an existing `.mid`, hands it to Logic with
   `open -b com.apple.logic10` and reads back the tracks, the patch Logic chose and the tempo
@@ -137,8 +140,34 @@ Accessibility (AX), AppleScript, CGEvent, CoreMIDI, OSC, and **MackieControl** (
   went to Claude's window): `load_plugin` checks Logic is frontmost right before typing.
 - Logic opens the plug-in's window on load, sometimes seconds later (Avenger); `load_plugin` waits up to
   3 s and closes it. `screencapture` from a scratch binary triggered a Screen Recording prompt: avoid.
+- An **empty instrument slot** is an AXButton "Instrument" **without** the "Open plug-in menu" action; before it
+  was recognised, loading into an empty slot used the insert below and gave "Serum 2 FX" (fixed, tested live).
+- Logic renames a track that has no name of its own after its setting, and back ("Inst 1") when the instrument
+  is removed. After a change find the strip by its place, not its name.
 - Verified: Serum 2 and VPS Avenger 2 in Inst 1's instrument slot, FabFilter Pro-Q 4 in an insert, and
   removal; every result compared all slots before and after.
+
+## Presets: facts learned (20 Dec 2026)
+- Code: `Presets/SerumPreset.swift` (pure converter, tests in `SerumPresetTests.swift`), `Presets/SerumLibrary.swift`
+  (search, install, `SerumCheck`), `Channels/AccessibilityChannel+Settings.swift` (Setting menu).
+- Serum 2 presets: `/Library/Audio/Presets/Xfer Records/Serum 2 Presets/Presets` (847 here). The header is plain
+  JSON (name, author, tags). Format and the conversion without a zstd library: see the comment on `SerumPreset`.
+  A preset holds the same data as Serum's "Processor State" + "Controller State"; only the key "component" is
+  missing, and **Serum silently stays on Init without it**. 845 of 847 convert; the other two are Serum 2 FX's.
+  81 loaded in Serum outside Logic: every name right, all made sound, 99% of stored values equal (the rest:
+  defaults Serum leaves out, values it rescales from older versions).
+- Logic lists `~/Library/Audio/Presets/<Maker>/<Plug-in>/*.aupreset` in the Setting menu at once, also with the
+  window open. `load_preset` writes there (never over a different file) and leaves the file.
+- The Setting menu opens with AXPress (which returns -25204 while the menu is up) and **is** in the Accessibility
+  tree, as an AXMenu child of the plug-in window. It is the **leftmost** AXPopUpButton; plug-ins with a side chain
+  have a second one, "Side Chain". Its items are greyed out while any dialog is open in Logic.
+- The control then shows the name stored inside the Serum preset, which differs from the file name in 40 presets.
+- **Serum 2 and Pro-Q 4 run outside Logic** (AVAudioUnit, out of process): Serum applies a state only while
+  rendering, and plays notes there; a possible way to compare presets with a recording (not built).
+- FabFilter keeps presets in its own `.ffp` files (`~/Documents/FabFilter/Presets`), not in Logic's menu. Logic's
+  own plug-ins have theirs in the menu (Channel EQ: 114).
+- Go To Position: the digits used to be typed after a fixed 100 ms, sometimes before the dialog was up; it then
+  stayed open and blocked the menus. The channel now waits for the dialog and for it to close.
 
 ## Mackie surface: facts learned on the real Logic (keep these)
 - Setup: Logic > Control Surfaces > Setup, one Mackie Control with Output and Input Port

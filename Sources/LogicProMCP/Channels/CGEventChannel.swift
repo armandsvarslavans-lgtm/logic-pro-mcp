@@ -1,3 +1,4 @@
+import ApplicationServices
 import CoreGraphics
 import Foundation
 
@@ -104,6 +105,26 @@ actor CGEventChannel: Channel {
         Log.info("CGEvent channel stopped", subsystem: "cgEvent")
     }
 
+    /// Logic's Go To Position dialog: a window of its own with this title.
+    private static func goToPositionDialog() -> AXUIElement? {
+        guard let app = AXLogicProElements.appRoot() else { return nil }
+        let windows: [AXUIElement] = AXHelpers.getAttribute(app, kAXWindowsAttribute) ?? []
+        return windows.first { AXHelpers.getTitle($0) == "Go To Position" }
+    }
+
+    private static func waitForGoToPosition(open: Bool) async -> Bool {
+        for _ in 0..<40 {
+            if (goToPositionDialog() != nil) == open { return true }
+            try? await Task.sleep(for: .milliseconds(50))
+        }
+        return false
+    }
+
+    private static func cancelGoToPosition() {
+        guard let dialog = goToPositionDialog(), let cancel = AXHelpers.findChild(of: dialog, role: kAXButtonRole, title: "Cancel") else { return }
+        _ = AXHelpers.performAction(cancel, kAXPressAction)
+    }
+
     func execute(operation: String, params: [String: String]) async -> ChannelResult {
         guard let pid = ProcessUtils.logicProPID() else {
             return .error("Logic Pro is not running")
@@ -121,12 +142,12 @@ actor CGEventChannel: Channel {
             guard postKeyEvent(keyCode: 44, flags: [], pid: pid) else {
                 return .error("Failed to open Go To Position")
             }
-            do {
-                try await Task.sleep(for: .milliseconds(100))
-            } catch {
-                return .error("Cancelled before entering the Go To Position value")
+            // Type only once the dialog is there: typed earlier, the digits are key commands to Logic
+            // and the dialog stays open, which greys out every menu.
+            guard await Self.waitForGoToPosition(open: true) else {
+                return .error("Logic's Go To Position dialog did not open; nothing was typed")
             }
-            // Focus can move during the 100ms wait, and Logic Pro would then
+            // Focus can move during that wait, and Logic Pro would then
             // discard the remaining events while postKeyEvent still reported
             // success. Re-check rather than assume the earlier activation held.
             guard await ProcessUtils.ensureLogicFrontmost() else {
@@ -135,7 +156,11 @@ actor CGEventChannel: Channel {
             guard postText(position, pid: pid), postKeyEvent(keyCode: 36, flags: [], pid: pid) else {
                 return .error("Failed to enter Go To Position value")
             }
-            return .unverified("Go To Position was posted for \(position); Logic outcome is not verified")
+            guard await Self.waitForGoToPosition(open: false) else {
+                Self.cancelGoToPosition()
+                return .error("Logic's Go To Position dialog did not take \(position); it was cancelled")
+            }
+            return .unverified("Go To Position was posted for \(position) and its dialog closed; the playhead itself was not read")
         }
 
         guard let shortcut = Self.keyMap[operation] else {

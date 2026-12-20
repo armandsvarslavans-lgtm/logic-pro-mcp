@@ -12,6 +12,8 @@ enum PluginSlots {
         enum Kind: Equatable, Sendable {
             /// A plug-in slot; `plugin` is the name it shows, nil when empty.
             case slot(plugin: String?)
+            /// An empty audio insert slot (button "audio plug-in"): never the instrument slot.
+            case emptyInsert
             case midiSlot
             case other
         }
@@ -45,10 +47,12 @@ enum PluginSlots {
         init(_ elements: [Element]) { self.elements = elements }
 
         /// The index (in `elements`) of the instrument slot: the first slot below the MIDI plug-in slot.
-        /// nil on strips without a MIDI slot (audio tracks).
+        /// nil on strips without a MIDI slot (audio tracks), or when that first slot is an audio insert.
         var instrument: Int? {
-            guard let midi = elements.first(where: { $0.kind == .midiSlot }) else { return nil }
-            return slotIndices.filter { elements[$0].y > midi.y }.min { elements[$0].y < elements[$1].y }
+            guard let midi = elements.first(where: { $0.kind == .midiSlot }),
+                  let first = slotIndices.filter({ elements[$0].y > midi.y }).min(by: { elements[$0].y < elements[$1].y }),
+                  elements[first].kind != .emptyInsert else { return nil }
+            return first
         }
 
         /// Audio insert slots, top first: every slot below the instrument slot (or every slot when there is none).
@@ -95,7 +99,12 @@ enum PluginSlots {
         }
 
         private var slotIndices: [Int] {
-            elements.indices.filter { if case .slot = elements[$0].kind { return true } else { return false } }
+            elements.indices.filter {
+                switch elements[$0].kind {
+                case .slot, .emptyInsert: return true
+                case .midiSlot, .other: return false
+                }
+            }
         }
     }
 

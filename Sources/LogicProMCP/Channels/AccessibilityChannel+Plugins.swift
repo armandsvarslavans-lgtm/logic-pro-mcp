@@ -42,6 +42,13 @@ extension AccessibilityChannel {
             return .error("Cannot match track \(index) to a unique mixer strip. Check logic://tracks (track names must be unique).")
         }
         let strip = { binding.resolve(in: AXHelpers.getChildren(mixer), name: AXLogicProElements.stripName) }
+        let count = AXHelpers.getChildren(mixer).count
+        // Logic names a track without a name of its own after its instrument or setting, so after the change
+        // the strip may have a new name: take the one in the same place, if the strip count is unchanged.
+        let stripAfter = { () -> AXUIElement? in
+            let strips = AXHelpers.getChildren(mixer)
+            return strips.count == count && strips.indices.contains(index) ? strips[index] : nil
+        }
         let readSlots = { () -> PluginSlots.Layout? in strip().map { PluginSlots.Layout(AXHelpers.getChildren($0).map(Self.slotElement)) } }
 
         let label = target.label
@@ -104,8 +111,8 @@ extension AccessibilityChannel {
         var after = layout
         for _ in 0..<60 {
             try? await Task.sleep(for: .milliseconds(200))
-            guard let now = readSlots() else { continue }
-            after = now
+            guard let changed = stripAfter() else { continue }
+            after = PluginSlots.Layout(AXHelpers.getChildren(changed).map(Self.slotElement))
             if after.plugins != layout.plugins { break }
         }
         if Self.pluginMenuFrame() != nil, Self.logicIsFrontmost() { SyntheticInput.key(53) }   // Escape a menu left open
@@ -125,10 +132,12 @@ extension AccessibilityChannel {
                 + (changes.isEmpty ? "" : " Edit > Undo puts it back."))
         }
         var closed = ""
+        let nameNow = stripAfter().flatMap(AXLogicProElements.stripName) ?? binding.name
+        if nameNow != binding.name { closed = " Logic renamed the track to '\(nameNow)'." }
         if !removing, closeWindow {
             // A plug-in's window can open a few seconds after the slot shows its name (Avenger's does).
             for _ in 0..<15 {
-                if Self.closePluginWindow(named: binding.name) { closed = " Closed the plug-in window Logic opened."; break }
+                if Self.closePluginWindow(named: nameNow) { closed += " Closed the plug-in window Logic opened."; break }
                 try? await Task.sleep(for: .milliseconds(200))
             }
         }
@@ -143,9 +152,11 @@ extension AccessibilityChannel {
         let description = AXHelpers.getDescription(element)
         let role = AXHelpers.getRole(element)
         if role == kAXButtonRole, description == "MIDI plug-in" { return .init(kind: .midiSlot, y: y) }
+        // An empty instrument slot is a plain button that does not offer the "Open plug-in menu" action.
+        if role == kAXButtonRole, description == "Instrument" { return .init(kind: .slot(plugin: nil), y: y) }
         // Logic puts 1-point "insert bar" buttons between filled slots, with the same menu action.
         if role == kAXButtonRole, description != "insert bar", (frame?.height ?? 0) >= 5, offersPluginMenu(element) {
-            return .init(kind: .slot(plugin: nil), y: y)
+            return .init(kind: .emptyInsert, y: y)
         }
         if role == kAXGroupRole,
            let list = AXHelpers.findChild(of: element, description: "list"), offersPluginMenu(list),
