@@ -175,6 +175,20 @@ Accessibility (AX), AppleScript, CGEvent, CoreMIDI, OSC, and **MackieControl** (
 - The surface's read/write/touch/latch buttons set the **selected** track's mode (LED answers). Latch writes until
   the stop and its last value stays; Touch falls back to the old values when the fader is let go. In Read, with Logic
   stopped, the fader shows what the automation says at the playhead: that is the readback.
+- **The mode buttons can stay on another track.** After the surface banks, the first Select press moves Logic's
+  selection but not the track the mode buttons act on; waiting, or pressing the same Select again, does not help, and
+  neither does a Select on a track that is already selected. The mode lights then show the *other* track's mode, so
+  `automate` believed Latch was on and recorded nothing (the fader just stayed where the move ended). Selecting another
+  strip first, then the wanted one, works (`MCU.selectionDetour`). The plug-in view ("PL.") follows the selection
+  correctly. Found 20 Dec 2026 by logging each Mixer strip's "Read/Latch, automation enabled" group while it ran.
+- `automate` with nothing recorded now says so and puts the fader back (`MCUAutomationCurve.missing`).
+- **For about 0.8 s after connecting, Logic sends lights and faders at once but holds back the display.** A bank in that
+  time left the old names on the strips, and a command then acted on another track (a move meant for Lead Hook was
+  recorded on the crash track and reported as fine). The channel now waits 1.2 s after connecting, waits for the name
+  row itself to change after a bank, and `automate` compares the strip's name once more before it records.
+- Logic's position digits can be many seconds old when Play is pressed; only those that change after it count.
+- Banking is slow (several seconds a step) where a name does not match its abbreviation (`GH_Clap…` shows as `Loo125`):
+  `reveal` then waits out its 4.5 s for a message that is not there. Not fixed.
 - A held fader that does not move writes nothing. Moves reach the song about 15 ms late, so they are sent early.
 - **Flip** puts the V-Pot parameter (pan) on the faders, absolute: pan = travel x 127 - 64. Likely also usable for
   sends and plug-in parameters (not tried).

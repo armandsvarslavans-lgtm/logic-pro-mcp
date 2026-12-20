@@ -54,7 +54,9 @@ actor MackieChannel: Channel {
         // them all (a light not yet sent reads as off). One of Stop and Play is always lit.
         if await surface.waitFor(.seconds(4), { $0.connected }) {
             _ = await surface.waitFor(.seconds(3)) { state in ["stop", "play"].contains { state.isLit(MCU.buttons[$0]!) } }
-            try? await Task.sleep(for: .milliseconds(400))
+            // For the first 0.8 s Logic sends lights and faders at once but holds back changes to the
+            // display: after a bank the strips would still carry the names of other tracks.
+            try? await Task.sleep(for: .milliseconds(1200))
         }
         return nil
     }
@@ -498,8 +500,10 @@ actor MackieChannel: Channel {
                 button = offset - track >= MCU.stripCount ? "bank_left" : "channel_left"
             }
             guard let note = MCU.buttons[button] else { break }
+            let shownRow = state.row(0)
             await surface.press(note)
-            _ = await surface.waitForDisplay(after: state.lcdRevision)
+            // Lights and faders move at once, the names may come later: wait for the names themselves.
+            _ = await surface.waitForRow(0, changedFrom: shownRow, timeout: .seconds(2))
             let after = await surface.state
             let moved = (0..<MCU.stripCount).map { after.cell(row: 0, strip: $0) }
             if moved == shown {

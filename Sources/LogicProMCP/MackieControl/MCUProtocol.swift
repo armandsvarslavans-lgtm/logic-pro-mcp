@@ -81,6 +81,13 @@ enum MCU {
         return [0xE0 | UInt8(clamping: strip) & 0x0F, UInt8(position & 0x7F), UInt8(position >> 7)]
     }
 
+    /// The strip to select on the way to `strip`: the nearest one that is not selected yet, so that Logic
+    /// sees two changes of selection. nil when every other strip is selected.
+    static func selectionDetour(to strip: Int, selected: Set<Int>) -> Int? {
+        (0..<stripCount).filter { $0 != strip && !selected.contains($0) }
+            .min { (abs($0 - strip), $0) < (abs($1 - strip), $1) }
+    }
+
     static func sysEx(model: UInt8, _ body: [UInt8]) -> [UInt8] {
         [0xF0, 0x00, 0x00, 0x66, model] + body + [0xF7]
     }

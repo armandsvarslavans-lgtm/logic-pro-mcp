@@ -94,6 +94,15 @@ struct MCUAutomationCurve: Equatable, Sendable {
         return a.travel + (b.travel - a.travel) * (bar - a.bar) / (b.bar - a.bar)
     }
 
+    /// True when the levels read back at `checks()` are all the same although the curve moves, i.e. the
+    /// song holds no automation and Logic just shows the fader where it was left.
+    func missing(in read: [Double]) -> Bool {
+        let wanted = checks().map(travel(at:))
+        guard read.count > 1, let low = read.min(), let high = read.max(),
+              let least = wanted.min(), let most = wanted.max() else { return false }
+        return high - low < 0.005 && most - least > 0.05
+    }
+
     /// Where to read the result back: every point, and whole bars between them, at most `limit` in all.
     func checks(limit: Int = 16) -> [Double] {
         let bars = stride(from: start.rounded(.up), through: end, by: 1).filter { bar in !points.contains { abs($0.bar - bar) < 1e-6 } }

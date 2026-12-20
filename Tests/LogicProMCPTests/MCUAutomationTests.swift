@@ -54,4 +54,21 @@ final class MCUAutomationTests: XCTestCase {
         XCTAssertEqual(long.checks().first, 1)
         XCTAssertEqual(long.checks().last, 101)
     }
+
+    func testSelectionDetour() {
+        XCTAssertEqual(MCU.selectionDetour(to: 7, selected: []), 6)
+        XCTAssertEqual(MCU.selectionDetour(to: 0, selected: [0]), 1)
+        XCTAssertEqual(MCU.selectionDetour(to: 3, selected: [2]), 4, "a strip already selected changes nothing")
+        XCTAssertEqual(MCU.selectionDetour(to: 3, selected: [2, 4]), 1)
+        XCTAssertNil(MCU.selectionDetour(to: 3, selected: Set(0..<8)))
+    }
+
+    func testMissingAutomation() throws {
+        let curve = try XCTUnwrap(MCUAutomationCurve([.init(bar: 5, travel: 0.3), .init(bar: 7, travel: 0.5)]))
+        XCTAssertTrue(curve.missing(in: [0.5, 0.5, 0.5]))
+        XCTAssertFalse(curve.missing(in: [0.3, 0.4, 0.5]))
+        XCTAssertFalse(curve.missing(in: [0.3, 0.4, 0.4]), "a curve that is there but off is not missing")
+        let level = try XCTUnwrap(MCUAutomationCurve([.init(bar: 5, travel: 0.4), .init(bar: 7, travel: 0.4)]))
+        XCTAssertFalse(level.missing(in: [0.7, 0.7, 0.7]), "a level curve cannot be told from none")
+    }
 }

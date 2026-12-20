@@ -47,7 +47,21 @@ extension MackieChannel {
         case .strip(let found): strip = found
         }
         // Moving a fader moves every selected track's, and the mode buttons set the selected tracks'.
+        // After a bank, Logic moves the selection on the first Select press but leaves the mode buttons on
+        // the track before it; a Select on a track that is already selected does not move them either. So
+        // select another strip first: the second change of selection takes the mode buttons along.
         let select = MCU.StripButton.select.note(strip: strip)
+        let state = await surface.state
+        let name = state.cell(row: 0, strip: strip)
+        let lit = Set((0..<MCU.stripCount).filter { state.isLit(MCU.StripButton.select.note(strip: $0)) })
+        if let detour = MCU.selectionDetour(to: strip, selected: lit) {
+            let other = MCU.StripButton.select.note(strip: detour)
+            await surface.press(other)
+            guard await surface.waitFor(.seconds(2), { $0.isLit(other) && !$0.isLit(select) }) else {
+                return .error("Logic did not follow the surface's Select buttons; nothing was recorded")
+            }
+            try? await Task.sleep(for: .milliseconds(200))
+        }
         await surface.press(select)
         guard await surface.waitFor(.seconds(1), { state in
             state.isLit(select) && (0..<MCU.stripCount).allSatisfy { $0 == strip || !state.isLit(MCU.StripButton.select.note(strip: $0)) }
@@ -56,9 +70,14 @@ extension MackieChannel {
         let oldMode = await currentMode()
         guard await set("flip", kind == "pan") else { return .error("Logic did not put \(kind) on the faders; nothing was recorded") }
 
+        let oldTravel = await surface.state.fader(strip)
         // Start up to a bar early, so playback runs steadily when the first point comes.
         let from = max(1, (curve.start - 0.5).rounded(.down))
         guard await locate(from, meter) else { return .error("Could not move the playhead to bar \(Int(from)); nothing was recorded") }
+        // Recording on the wrong track would overwrite its automation: read the strip's name once more.
+        guard await surface.waitFor(.seconds(3), { $0.cell(row: 0, strip: strip) == name && $0.isLit(select) }) else {
+            return .error("The surface no longer shows track \(track) where it was, or Logic selected another track; nothing was recorded")
+        }
         guard await setMode(returns ? "touch" : "latch") else {
             _ = await setMode(oldMode ?? "read")
             return .error("Logic did not switch track \(track) to \(returns ? "Touch" : "Latch"); nothing was recorded")
@@ -72,15 +91,22 @@ extension MackieChannel {
         // Read back: with the playhead on a bar, Logic sets the fader to what the automation says there.
         var rows: [[String: Any]] = []
         var worst = 0.0
+        var read: [Double] = []
         for bar in curve.checks() {
             guard await locate(bar, meter) else { return .error("The move was recorded, but the playhead did not go to bar \(Self.short(bar)) to check it") }
             try? await Task.sleep(for: .milliseconds(250))
             let wanted = curve.travel(at: bar), shown = await surface.state.fader(strip)
             worst = max(worst, abs(wanted - shown))
+            read.append(shown)
             rows.append(["bar": Self.short(bar), "wanted": Self.value(wanted, kind), "logic": Self.value(shown, kind)])
         }
         var reply: [String: Any] = ["track": track, "param": kind, "checked": rows, "mode": "read", "after": returns ? "return" : "hold"]
         if let oldMode, oldMode != "read" { reply["note"] = "The track was in \(oldMode) mode before; it is in Read now so the automation plays" }
+        if worst > 0.05, curve.missing(in: read) {
+            // The moves only turned the fader; leave it where it was.
+            await surface.moveFader(strip: strip, to: oldTravel)
+            return .error("Nothing was recorded on track \(track): Logic's fader stays at \(Self.value(read[0], kind)) all along the curve. The fader is back at \(Self.value(oldTravel, kind)).")
+        }
         guard worst <= 0.05 else { return .error("Recorded, but Logic's fader does not follow the curve closely: \(Self.json(reply)). Edit > Undo in Logic takes it back.") }
         return .success(Self.json(reply))
     }
@@ -115,13 +141,14 @@ extension MackieChannel {
             (touched, sent) = (false, [])
             try? await Task.sleep(for: .milliseconds(100))
         }
+        // Only positions that come after Play count; the one standing there may be many seconds old.
+        var seen = await surface.state.timecode
         await tap("play")
         guard await surface.waitFor(.seconds(2), { $0.isLit(MCU.buttons["play"]!) }) else { return await finish("Logic did not start playing.") }
 
         // Logic sends the position about 30 times a second; in between it is worked out from the tempo.
         let rate = tempo.map { 1 / meter.barSeconds(tempo: $0) } ?? 0
         var anchor = (bar: from, at: ContinuousClock.now)
-        var seen = ""
         while true {
             if Task.isCancelled { return await finish("Cancelled.") }
             let state = await surface.state, now = ContinuousClock.now
