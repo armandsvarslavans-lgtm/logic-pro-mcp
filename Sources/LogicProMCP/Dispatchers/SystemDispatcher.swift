@@ -207,6 +207,18 @@ struct SystemDispatcher {
                 Read project info via resource: logic://project/info
                 """
 
+        case "samples":
+            return """
+                logic_samples commands (sounds already on disk, Splice's ~/Splice/sounds by default):
+                  index             -> { folder?, refresh?: Bool } — Read every sample: counts by kind, instrument, tempo, key
+                  search            -> { query?, kind?: "loop"|"one_shot", instrument?, bpm?, tolerance?: 2, half_double?: true,
+                                         key?: "C"|"Am"|"F# minor", key_match?: "relative"|"exact", include_unkeyed?, limit?: 20, folder? }
+                                       — Tempo/key/kind/instrument come from Splice-style names; drums and fx pass any key.
+                  place             -> { path, bar?: 1 | bars?: [1, 9, 17] } — Paste the file at the first bar (Logic makes a new
+                                       audio track named after it), copy the region to the other bars, read every region back.
+                Nothing is downloaded from Splice (that spends credits).
+                """
+
         case "system":
             return """
                 logic_system commands:
@@ -216,14 +228,14 @@ struct SystemDispatcher {
                   ax_dump           -> { part: "strip"|"header"|"window", track?: Int, depth?: Int } — Text dump of Logic's Accessibility tree
                   help              -> { category: String } — Param docs per category
 
-                Categories: organize, transport, tracks, mixer, midi, edit, navigate, project, system
+                Categories: organize, transport, tracks, mixer, midi, edit, navigate, project, samples, system
 
                 Read health via resource: logic://system/health
                 """
 
         default:
             return """
-                Logic Pro MCP — 10 dispatcher tools + 7 resources
+                Logic Pro MCP — 11 dispatcher tools + 7 resources
 
                 Tools (actions):
                   logic_organize   — Rename, color and stack a whole session in one call
@@ -234,6 +246,7 @@ struct SystemDispatcher {
                   logic_edit       — Editing (undo, cut, quantize...)
                   logic_navigate   — Views, zoom and markers
                   logic_project    — Project lifecycle (open, save, close...)
+                  logic_samples    — Find Splice loops/one-shots by tempo, key, instrument; paste them at a bar
                   logic_surface    — Logic as a Mackie Control surface (read-back faders, pan, arm, plug-ins)
                   logic_system     — Diagnostics + help
 

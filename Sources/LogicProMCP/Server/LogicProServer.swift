@@ -116,6 +116,14 @@ actor LogicProServer {
                     )
                 }
 
+            case "logic_samples":
+                // place makes or selects a track: keep it apart from other track work.
+                return await trackGate.run(cancelled: cancelled) {
+                    await SamplesDispatcher.handle(
+                        command: command, params: cmdParams, router: router, cache: cache
+                    )
+                }
+
             case "logic_surface":
                 return await SurfaceDispatcher.handle(
                     command: command, params: cmdParams, router: router, cache: cache
@@ -128,7 +136,7 @@ actor LogicProServer {
 
             default:
                 return CallTool.Result(
-                    content: [.text("Unknown tool: \(name). Available: logic_organize, logic_transport, logic_tracks, logic_mixer, logic_midi, logic_edit, logic_navigate, logic_project, logic_surface, logic_system")],
+                    content: [.text("Unknown tool: \(name). Available: logic_organize, logic_transport, logic_tracks, logic_mixer, logic_midi, logic_edit, logic_navigate, logic_project, logic_samples, logic_surface, logic_system")],
                     isError: true
                 )
             }
@@ -181,7 +189,7 @@ actor LogicProServer {
         await registerResources()
 
         Log.info(
-            "Starting \(ServerInfo.name) v\(ServerInfo.version) — 10 tools, 7 resources",
+            "Starting \(ServerInfo.name) v\(ServerInfo.version) — 11 tools, 7 resources",
             subsystem: "server"
         )
 

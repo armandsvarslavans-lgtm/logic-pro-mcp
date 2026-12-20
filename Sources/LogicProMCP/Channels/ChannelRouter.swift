@@ -132,6 +132,7 @@ actor ChannelRouter {
 
         // Regions
         "region.get_regions":         [.accessibility],
+        "region.snapshot":            [.accessibility],
         "region.select":              [.accessibility],
         "region.loop":                [.accessibility, .cgEvent],
         "region.set_name":            [.accessibility],

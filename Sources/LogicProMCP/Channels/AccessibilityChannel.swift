@@ -121,6 +121,8 @@ actor AccessibilityChannel: Channel {
             return await openMIDIFile(params: params)
 
         // MARK: - Regions
+        case "region.snapshot":
+            return Self.arrangeSnapshot()
         case "region.get_regions":
             return .error("Region reading not yet implemented via AX")
         case "region.select", "region.loop", "region.set_name", "region.move", "region.resize":
@@ -1433,5 +1435,39 @@ extension AccessibilityChannel {
             do { try await Task.sleep(for: .milliseconds(50)) } catch { break }
         }
         return true
+    }
+}
+
+// MARK: - Tracks area read-back (logic_samples place)
+
+extension AccessibilityChannel {
+    /// Lanes, regions, playhead and tempo as JSON (`ArrangeSnapshot`).
+    static func arrangeSnapshot() -> ChannelResult {
+        guard let window = AXLogicProElements.mainWindow() else { return .error("No Logic Pro project window") }
+        guard let contents = AXHelpers.findDescendant(of: window, role: kAXGroupRole, description: "Tracks contents", maxDepth: 9)
+        else { return .error("Cannot find the Tracks area (\"Tracks contents\") in Logic's window") }
+
+        var lanes: [ArrangeSnapshot.Lane] = []
+        for area in AXHelpers.getChildren(contents) where AXHelpers.getRole(area) == "AXLayoutArea" {
+            guard let parsed = ArrangeSnapshot.lane(fromDescription: AXHelpers.getDescription(area) ?? "") else { continue }
+            let regions = AXHelpers.getChildren(area).compactMap { item -> ArrangeSnapshot.Region? in
+                guard AXHelpers.getRole(item) == "AXLayoutItem", let frame = AXHelpers.frame(item) else { return nil }
+                return .init(name: AXHelpers.getDescription(item) ?? "", x: frame.minX, width: frame.width)
+            }
+            lanes.append(.init(index: parsed.index, name: parsed.name, regions: regions.sorted { $0.x < $1.x }))
+        }
+
+        var playhead: Double?
+        if let ruler = AXHelpers.findDescendant(of: window, role: "AXLayoutArea", description: "Tracks time ruler", maxDepth: 9),
+           let thumb = AXHelpers.findChild(of: ruler, description: "Playhead thumb"),
+           let frame = AXHelpers.frame(thumb) {
+            playhead = frame.midX
+        }
+        let tempo = AXLogicProElements.findTempoSlider(in: window).flatMap(AXSteppedSlider.rawValue)
+        let snapshot = ArrangeSnapshot(tempo: tempo, playheadX: playhead, lanes: lanes)
+        guard let data = try? JSONEncoder().encode(snapshot), let text = String(data: data, encoding: .utf8) else {
+            return .error("Could not encode the Tracks area")
+        }
+        return .success(text)
     }
 }

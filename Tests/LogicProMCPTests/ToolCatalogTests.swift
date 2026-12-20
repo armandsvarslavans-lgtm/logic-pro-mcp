@@ -14,6 +14,7 @@ final class ToolCatalogTests: XCTestCase {
         "logic_edit": EditDispatcher.handle,
         "logic_navigate": NavigateDispatcher.handle,
         "logic_project": ProjectDispatcher.handle,
+        "logic_samples": SamplesDispatcher.handle,
         "logic_surface": SurfaceDispatcher.handle,
         "logic_system": SystemDispatcher.handle,
     ]
@@ -39,7 +40,7 @@ final class ToolCatalogTests: XCTestCase {
     }
 
     func testEveryToolHasATitleAndAnnotations() {
-        XCTAssertEqual(LogicProTools.all.count, 10)
+        XCTAssertEqual(LogicProTools.all.count, 11)
         for tool in LogicProTools.all {
             XCTAssertNotNil(tool.title, tool.name)
             XCTAssertFalse(tool.annotations.isEmpty, tool.name)

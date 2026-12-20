@@ -5,10 +5,10 @@ public enum ServerInfo {
     public static let version = "0.2.3"
 }
 
-/// The 10 tools the server lists. Kept free of macOS frameworks so the Linux listing build shares them.
+/// The 11 tools the server lists. Kept free of macOS frameworks so the Linux listing build shares them.
 public enum LogicProTools {
     public static let all: [Tool] = [
-        transport, organize, tracks, mixer, midi, edit, navigate, project, surface, system,
+        transport, organize, tracks, mixer, midi, edit, navigate, project, samples, surface, system,
     ]
 
     private static func schema(commands: [String], params: String) -> Value {
@@ -250,6 +250,37 @@ public enum LogicProTools {
                 file?: where to keep the .mid, rename?: false keeps Logic's patch names}; pitch is \
                 0-127 or a name like "C3" (middle C, 60), start and length are beats (quarter notes) \
                 from bar 1. Other commands take no params.
+                """
+        ),
+        annotations: .init(destructiveHint: true, openWorldHint: false)
+    )
+
+    public static let samples = Tool(
+        name: "logic_samples",
+        title: "Samples (Splice) into Logic Pro",
+        description: """
+            Find loops and one-shots in a sample folder (by default ~/Splice/sounds, the sounds the \
+            Splice app has downloaded) and put them into the open Logic Pro project: index, search, \
+            place. Tempo, key, loop or one-shot and instrument come from the file and folder names \
+            (Splice style, e.g. "SS_AV_120_hook_kassaro_Gbmin.wav"), lengths from the files. place \
+            pastes a file at a bar on a new audio track (the person's clipboard is put back after), \
+            repeats it at more bars, and reads each region back from Logic's Tracks area. It does not download from Splice: that spends the person's credits.
+            """,
+        inputSchema: schema(
+            commands: ["index", "search", "place"],
+            params: """
+                index: {folder?, refresh?: true} reads every file and returns counts. search: {query?: \
+                words that must all be in the path, kind?: "loop"|"one_shot", instrument?: kick, snare, \
+                clap, hihat, cymbal, tom, percussion, fill, drums, bass, vocal, guitar, keys, strings, \
+                brass, pad, pluck, lead, arp, chords, synth, fx, texture, melodic; bpm?: the project tempo \
+                (loops within tolerance?: 2 BPM, or at half/double tempo unless half_double: false), \
+                key?: "C", "Am", "F# minor" (key_match?: "relative" (default, same notes) | "exact"; \
+                unpitched sounds like drums always pass, include_unkeyed?: true keeps other samples with \
+                no key), limit?: 20 (max 200), folder?}. place: {path, bar?: 1, or bars?: [1, 9, \
+                17] to repeat it}: Logic puts a pasted file on a new audio track named after the file; \
+                the region is then copied to the other bars on that track. Returns the track and each \
+                region's bar and length as read from Logic. The first audio in an empty project can \
+                change the project tempo to the file's (Smart Tempo); the result says so.
                 """
         ),
         annotations: .init(destructiveHint: true, openWorldHint: false)
