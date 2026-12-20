@@ -5,7 +5,7 @@ import Foundation
 /// from Logic itself, works with Logic in the background and needs no clicks.
 actor MackieChannel: Channel {
     nonisolated let id: ChannelID = .mackie
-    private let surface: MCUSurface
+    let surface: MCUSurface
 
     init(surface: MCUSurface = MCUSurface()) {
         self.surface = surface
@@ -50,7 +50,12 @@ actor MackieChannel: Channel {
             return "Could not open the \(MCUSurface.portName) MIDI port: \(error)"
         }
         // Logic notices the new port, asks what it is and reconnects its Mackie Control for it.
-        _ = await surface.waitFor(.seconds(4)) { $0.connected }
+        // Then it sends the display, the lights and the fader positions; commands that look at those need
+        // them all (a light not yet sent reads as off). One of Stop and Play is always lit.
+        if await surface.waitFor(.seconds(4), { $0.connected }) {
+            _ = await surface.waitFor(.seconds(3)) { state in ["stop", "play"].contains { state.isLit(MCU.buttons[$0]!) } }
+            try? await Task.sleep(for: .milliseconds(400))
+        }
         return nil
     }
 
@@ -181,6 +186,9 @@ actor MackieChannel: Channel {
                 return .error("set_param needs track, slot (1-8), param and value")
             }
             return await setParam(track: track, slot: slot, parameter: parameter, value: value, names: Self.names(params))
+
+        case "surface.automate":
+            return await automate(params: params)
 
         default:
             return .error("Mackie Control does not handle \(operation)")
@@ -359,7 +367,7 @@ actor MackieChannel: Channel {
         return strip - 1
     }
 
-    private static func names(_ params: [String: String]) -> [String] {
+    static func names(_ params: [String: String]) -> [String] {
         (params["names"] ?? "").components(separatedBy: "\n")
     }
 
@@ -447,14 +455,14 @@ actor MackieChannel: Channel {
         ]))
     }
 
-    private enum Lookup {
+    enum Lookup {
         case strip(Int)
         case failed(String)
     }
 
     /// Bank Logic's surface until `track` is on one of the eight strips. Which tracks are shown
     /// is read from the names on the display, so it holds however Logic clamps the last bank.
-    private func reveal(track: Int, names: [String]) async -> Lookup {
+    func reveal(track: Int, names: [String]) async -> Lookup {
         guard names.indices.contains(track) else {
             return .failed("Track \(track) does not exist; Logic has \(names.count) tracks")
         }
@@ -548,7 +556,7 @@ actor MackieChannel: Channel {
         ])
     }
 
-    private static func json(_ object: [String: Any]) -> String {
+    static func json(_ object: [String: Any]) -> String {
         guard let data = try? JSONSerialization.data(withJSONObject: object, options: [.sortedKeys]),
               let text = String(data: data, encoding: .utf8) else { return "{}" }
         return text

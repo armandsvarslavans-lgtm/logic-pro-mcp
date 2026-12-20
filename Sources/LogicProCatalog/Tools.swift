@@ -311,13 +311,14 @@ public enum LogicProTools {
             "send", "eq", "pan", "bank_right", strip pushes a strip's rec/solo/mute/select/vpot button, \
             vpot turns a knob, set_vpot turns it until the value under it reads a number, fader moves \
             a fader. For plug-ins use plugins, insert_plugin, params and set_param, which find the \
-            track, slot and parameter by themselves and read each value back from Logic's display.
+            track, slot and parameter by themselves and read each value back from Logic's display. \
+            automate records volume or pan automation on a track (fades, dips, pan moves) and checks it.
             """,
         inputSchema: schema(
             commands: [
                 "status", "press", "strip", "vpot", "set_vpot", "fader",
                 "arm", "mute", "solo", "select", "pan", "volume",
-                "plugins", "insert_plugin", "params", "set_param",
+                "plugins", "insert_plugin", "params", "set_param", "automate",
             ],
             params: """
                 status: {}. press: {button: name, e.g. "plugin", "pan", "send", "eq", "instrument", \
@@ -332,7 +333,12 @@ public enum LogicProTools {
                 e.g. "Compressor", "Channel EQ"} into an empty slot. params: {track, slot} lists the \
                 plug-in's parameters on its first page. set_param: {track, slot, param: name as Logic \
                 shows it, e.g. "Threshold", value: number in the parameter's own unit (dB, Hz, ms), or a \
-                word it shows such as "On"}; turns until Logic's display reads the value.
+                word it shows such as "On"}; turns until Logic's display reads the value. automate: {track, \
+                param: "volume" (default)|"pan", points: [{bar: 9, beat?: 1, db: -20 or "-inf"}, {bar: 17, db: 0}] \
+                (pan: value -64 to 63 instead of db), after?: "hold" (default: the last value stays)|"return" \
+                (the earlier level comes back)}: straight lines between points, recorded in real time, so Logic \
+                plays the section aloud; levels before the first point stay as they were, and automation \
+                already there is replaced between the points. Edit > Undo takes it back.
                 """
         ),
         annotations: .init(destructiveHint: true, openWorldHint: false)

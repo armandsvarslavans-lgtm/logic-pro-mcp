@@ -33,6 +33,13 @@ actor AccessibilityChannel: Channel {
 
         switch operation {
         // MARK: - Transport reads
+        case "transport.get_meter":
+            // "4/4 150": the control bar's time signature and tempo at the playhead.
+            guard let window = AXLogicProElements.mainWindow(), let meter = AXLogicProElements.timeSignature(in: window) else {
+                return .error("Cannot read the time signature from Logic's control bar")
+            }
+            let tempo = AXLogicProElements.findTempoSlider(in: window).flatMap(AXSteppedSlider.rawValue)
+            return .success(meter + (tempo.map { " \($0)" } ?? ""))
         case "transport.get_state":
             return getTransportState()
 

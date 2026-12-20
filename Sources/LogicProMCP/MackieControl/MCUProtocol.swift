@@ -305,6 +305,8 @@ struct MCUSurfaceState: Sendable {
     var rings = [UInt8](repeating: 0, count: MCU.stripCount)
     /// Index 0 is CC 0x40, the rightmost timecode digit; 10 and 11 are the assignment display.
     var digits = [UInt8](repeating: 0x20, count: 12)
+    /// When a position digit last changed: Logic writes them one by one.
+    var digitsAt: ContinuousClock.Instant = .now
     /// Bumped on every display write, so a caller can wait for Logic to answer.
     var lcdRevision = 0
     var faderRevision = 0
@@ -331,6 +333,7 @@ struct MCUSurfaceState: Sendable {
                 rings[Int(controller - 0x30)] = message[2]
             } else if (0x40...0x4B).contains(controller) {
                 digits[Int(controller - 0x40)] = message[2]
+                digitsAt = .now
             }
         case 0xF0:
             return applySysEx(message)

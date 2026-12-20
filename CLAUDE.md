@@ -42,7 +42,7 @@ Accessibility (AX), AppleScript, CGEvent, CoreMIDI, OSC, and **MackieControl** (
   `Dispatchers/SurfaceDispatcher.swift`). Logic sends display text, LEDs and fader positions
   back, so results are read from Logic itself with Logic in the background.
   Commands: status, press, strip, vpot, set_vpot, fader, arm, mute, solo, select, pan, volume,
-  plugins, insert_plugin, params, set_param.
+  plugins, insert_plugin, params, set_param, automate (see "Automation" below).
 
 - **`logic_samples`**: index/search Splice's downloaded sounds by tempo, key and instrument; `place`
   pastes one at bars on a new track and reads every region back (see "Samples (Splice)" below).
@@ -169,6 +169,26 @@ Accessibility (AX), AppleScript, CGEvent, CoreMIDI, OSC, and **MackieControl** (
 - Go To Position: the digits used to be typed after a fixed 100 ms, sometimes before the dialog was up; it then
   stayed open and blocked the menus. The channel now waits for the dialog and for it to close.
 
+## Automation: facts learned (20 Dec 2026)
+- `logic_surface automate` (`Channels/MackieChannel+Automation.swift`, pure parts in `MackieControl/MCUAutomation.swift`,
+  tests in `MCUAutomationTests.swift`): volume or pan, recorded in real time while Logic plays, in the background.
+- The surface's read/write/touch/latch buttons set the **selected** track's mode (LED answers). Latch writes until
+  the stop and its last value stays; Touch falls back to the old values when the fader is let go. In Read, with Logic
+  stopped, the fader shows what the automation says at the playhead: that is the readback.
+- A held fader that does not move writes nothing. Moves reach the song about 15 ms late, so they are sent early.
+- **Flip** puts the V-Pot parameter (pan) on the faders, absolute: pan = travel x 127 - 64. Likely also usable for
+  sends and plug-in parameters (not tried).
+- Position display: bar 3 digits, beat 2, division (1/16) 2, tick 3; about 30 updates a second, digits one by one.
+  LED 0x72 = bars/beats, 0x71 = SMPTE. Time signature and tempo are read from the control bar (`transport.get_meter`).
+- **Jog wheel** (CC 0x3C, 0x01 / 0x41) moves the playhead exactly one bar (to the next line from inside a bar), with
+  Logic in the background. With **scrub** lit a step is 30 ticks; bigger values move one to two times as far as they
+  say. Stop while stopped jumps to bar 1.
+- After connecting, Logic needs about half a second to send lights and faders; read too early, every light is off.
+- Deleting a track's automation leaves its fader where the automation last had it (set the level again). With the
+  automation view shown, the Tracks area's Accessibility tree is different and regions are not found in it.
+- Mix > Show Automation toggles the view; its title does not change. Mix > Delete Automation > "... on Selected Tracks".
+- Testing a build that uses the surface needs the port: the server copy that first used `logic_surface` holds it.
+
 ## Mackie surface: facts learned on the real Logic (keep these)
 - Setup: Logic > Control Surfaces > Setup, one Mackie Control with Output and Input Port
   "LogicProMCP Mackie". **Only one Mackie Control**: several side by side form one wide
@@ -209,7 +229,7 @@ Accessibility (AX), AppleScript, CGEvent, CoreMIDI, OSC, and **MackieControl** (
    right and keeps the one that changes the page. Note: bank_right in plug-in edit banked the
    tracks instead. Threshold is on page 1 (set to -18 dB and verified, 15 Dec 2026), so paging is still untested;
    try a page-2 Compressor parameter such as Knee.
-3. Fader scale on the surface (0..1 of travel) is not yet compared with Logic's dB readout.
+3. Fader scale: measured 20 Dec 2026 (`MCUFaderScale`; 0 dB = 0.7595 of travel, +6 dB = 0.906). `volume` still takes travel.
 4. `open_midi` works end to end on Logic 13 (15 Dec 2026, build `a0d8217`): 4 tracks renamed Keys/Bass/
    Flute/Drums, patches Studio Grand / Simple Foundation / Mellotron Flute (program 73) / SoCal, tempo 100,
    Mixer hidden again, no warnings; checked on screen. Open question: Logic labelled the bass region

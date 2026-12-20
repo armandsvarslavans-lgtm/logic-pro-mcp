@@ -252,7 +252,7 @@ struct SystemDispatcher {
                   logic_navigate   — Views, zoom and markers
                   logic_project    — Project lifecycle (open, save, close...)
                   logic_samples    — Find Splice loops/one-shots by tempo, key, instrument; paste them at a bar
-                  logic_surface    — Logic as a Mackie Control surface (read-back faders, pan, arm, plug-ins)
+                  logic_surface    — Logic as a Mackie Control surface (read-back faders, pan, arm, plug-ins, volume and pan automation)
                   logic_system     — Diagnostics + help
 
                 Resources (reads — zero tool cost):

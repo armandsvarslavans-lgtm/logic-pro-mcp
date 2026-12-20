@@ -40,6 +40,16 @@ enum AXLogicProElements {
         return nil
     }
 
+    /// The control bar's time signature, e.g. "4/4".
+    static func timeSignature(in window: AXUIElement) -> String? {
+        for container in transportContainers(in: window) {
+            if let popup = AXHelpers.findDescendant(of: container, role: kAXPopUpButtonRole, description: "Time Signature", maxDepth: 5) {
+                return AXHelpers.getAttribute(popup, kAXValueAttribute)
+            }
+        }
+        return nil
+    }
+
     /// Logic 13's Stop button. It is described "Stop" only while playing or
     /// recording; when stopped Logic relabels it ("Go to Beginning", "Go to Left
     /// Locator"), so a missing Stop button means there is nothing to stop.

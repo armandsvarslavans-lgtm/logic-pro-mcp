@@ -141,9 +141,71 @@ struct SurfaceDispatcher {
             routed["names"] = await trackNames(router: router, cache: cache)
             return await route("surface.\(command)", routed, router)
 
+        case "automate":
+            return await automate(params, router: router, cache: cache)
+
         default:
-            return error("Unknown surface command: \(command). Available: status, press, strip, vpot, set_vpot, fader, arm, mute, solo, select, pan, volume, plugins, insert_plugin, params, set_param")
+            return error("Unknown surface command: \(command). Available: status, press, strip, vpot, set_vpot, fader, arm, mute, solo, select, pan, volume, plugins, insert_plugin, params, set_param, automate")
         }
+    }
+
+    private static func automate(_ params: [String: Value], router: ChannelRouter, cache: StateCache) async -> CallTool.Result {
+        let track: Int
+        switch InputValidation.int(params, keys: ["track", "index"], range: 0...999_999, label: "track") {
+        case .success(let parsed): track = parsed
+        case .failure(let message): return error(message)
+        }
+        let kind = params["param"]?.stringValue?.lowercased() ?? "volume"
+        guard ["volume", "pan"].contains(kind) else { return error("param must be \"volume\" or \"pan\"") }
+        let after = params["after"]?.stringValue?.lowercased() ?? "hold"
+        guard ["hold", "return"].contains(after) else { return error("after must be \"hold\" (the last value stays) or \"return\" (the earlier values come back)") }
+
+        let reading = await router.route(operation: "transport.get_meter")
+        guard reading.isSuccess else { return error(reading.message) }
+        let parts = reading.message.split(separator: " ")
+        guard let meter = parts.first.flatMap({ MCUMeter(String($0)) }) else { return error("Cannot work with the time signature \(reading.message)") }
+        let tempo = parts.dropFirst().first.flatMap { Double($0) }
+
+        let curve: MCUAutomationCurve
+        switch automationCurve(params["points"]?.arrayValue ?? [], kind: kind, meter: meter) {
+        case .success(let parsed): curve = parsed
+        case .failure(let message): return error(message)
+        }
+        let seconds = (curve.end - curve.start) * meter.barSeconds(tempo: tempo ?? 120)
+        guard seconds <= 300 else { return error("The move lasts \(Int(seconds)) s and is recorded in real time; the limit is 300 s, so split it") }
+        var routed = [
+            "track": String(track), "param": kind, "points": curve.text, "meter": "\(meter.beats)/\(meter.unit)", "after": after,
+            "names": await trackNames(router: router, cache: cache),
+        ]
+        if let tempo { routed["tempo"] = String(tempo) }
+        return await route("surface.automate", routed, router)
+    }
+
+    /// points: [{bar, beat?, db}] for volume, [{bar, beat?, value}] for pan.
+    static func automationCurve(_ list: [Value], kind: String, meter: MCUMeter) -> Validation<MCUAutomationCurve> {
+        let example = kind == "pan" ? "{bar: 9, value: -30}" : "{bar: 9, db: -12}"
+        guard !list.isEmpty, list.count <= 64 else { return .failure("points must be a list of 1 to 64 points such as \(example)") }
+        func number(_ value: Value?) -> Double? { value?.doubleValue ?? value?.intValue.map(Double.init) }
+        var points: [MCUAutomationCurve.Point] = []
+        for item in list {
+            let point = item.objectValue ?? [:]
+            guard let bar = number(point["bar"]), (1...999).contains(bar) else { return .failure("Every point needs a bar from 1 to 999, such as \(example)") }
+            let beat = number(point["beat"]) ?? 1
+            guard beat >= 1, beat < Double(meter.beats + 1) else { return .failure("beat must be from 1 up to the end of beat \(meter.beats)") }
+            let travel: Double
+            if kind == "pan" {
+                guard let pan = number(point["value"] ?? point["pan"]), (-64...63).contains(pan) else { return .failure("Every pan point needs a value from -64 (left) to 63 (right)") }
+                travel = (pan + 64) / 127
+            } else if point["db"]?.stringValue?.lowercased().hasPrefix("-inf") == true {
+                travel = 0
+            } else {
+                guard let db = number(point["db"]), db <= 6 else { return .failure("Every volume point needs db: a level up to 6, or \"-inf\"") }
+                travel = MCUFaderScale.travel(db: db)
+            }
+            points.append(.init(bar: bar + (beat - 1) / Double(meter.beats), travel: travel))
+        }
+        guard let curve = MCUAutomationCurve(points) else { return .failure("Give the points in order, each later than the one before") }
+        return .success(curve)
     }
 
     /// Track names, newest from Logic, one per line, for matching the surface's display.

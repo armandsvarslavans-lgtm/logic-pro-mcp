@@ -97,6 +97,7 @@ Each command routes through the fastest available channel, with automatic fallba
 | `logic_navigate` | toggle_view, zoom_to_fit, create_marker | `logic_navigate("toggle_view", {view: "mixer"})` |
 | `logic_project` | new, open, open_midi, save, save_as, close, launch, quit | `logic_project("open", {path: "/path/to/song.logicx"})` |
 | `logic_samples` | index, search, place (sounds already downloaded by Splice, `~/Splice/sounds`) | `logic_samples("place", {path: "…/SS_PPS_150_drums_control_full.wav", bars: [9, 13, 17]})` |
+| `logic_surface` | status, press, strip, fader, arm, pan, volume, plugins, insert_plugin, params, set_param, automate | `logic_surface("automate", {track: 3, points: [{bar: 9, db: "-inf"}, {bar: 17, db: 0}]})` |
 | `logic_system` | health, permissions, refresh_cache, help | `logic_system("help", {category: "transport"})` |
 
 ### Resources (7 URIs — zero context cost)

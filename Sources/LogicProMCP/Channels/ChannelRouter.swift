@@ -26,6 +26,7 @@ actor ChannelRouter {
         // Logic ignores it unless set up as an OSC control surface, yet the send "succeeds".
         "transport.set_tempo":        [.accessibility],
         "transport.get_state":        [.accessibility],
+        "transport.get_meter":        [.accessibility],
         "transport.goto_position":    [.coreMIDI, .cgEvent],
 
         // Track state reading
@@ -169,6 +170,7 @@ actor ChannelRouter {
         "surface.insert_plugin":      [.mackie],
         "surface.params":             [.mackie],
         "surface.set_param":          [.mackie],
+        "surface.automate":           [.mackie],
 
         // System — no channel needed
         "system.health":              [],
