@@ -44,6 +44,8 @@ Accessibility (AX), AppleScript, CGEvent, CoreMIDI, OSC, and **MackieControl** (
   Commands: status, press, strip, vpot, set_vpot, fader, arm, mute, solo, select, pan, volume,
   plugins, insert_plugin, params, set_param.
 
+- **`logic_samples`**: index/search Splice's downloaded sounds by tempo, key and instrument; `place`
+  pastes one at bars on a new track and reads every region back (see "Samples (Splice)" below).
 - **`logic_project open_midi`**: writes notes to a Standard MIDI File (`MIDI/MIDIFile.swift`, pure,
   tests in `MIDIFileTests.swift`) or takes an existing `.mid`, hands it to Logic with
   `open -b com.apple.logic10` and reads back the tracks, the patch Logic chose and the tempo
@@ -79,6 +81,33 @@ Accessibility (AX), AppleScript, CGEvent, CoreMIDI, OSC, and **MackieControl** (
   point. Fix with logic_transport goto_position bar 1, then menu Edit > Move > To Playhead (the new
   regions stay selected after the import).
 - Multi-display: Finder's Window > "Move to <display>" puts a window beside Logic for a drag.
+
+## Samples (Splice) into a project: facts learned (20 Dec 2026)
+- **`logic_samples`** (`Samples/`, `Dispatchers/SamplesDispatcher.swift`): index/search read
+  `~/Splice/sounds/packs/<Pack>/...` (3,655 files here, indexed in ~1.4 s). Splice keeps no local
+  metadata database; tempo, key, loop/one-shot and instrument come from file and folder names.
+  Nothing is downloaded from Splice (that spends credits).
+- **Edit > Paste with a file URL on the pasteboard** (what Finder's Copy puts there) puts the audio at
+  the playhead on a **new audio track named after the file**, every time, whatever track is selected.
+  The new region stays selected: Edit > Copy, move the playhead, Edit > Paste puts a copy on **that
+  same track** (and moves the playhead to the copy's end). `place` does exactly this and restores the
+  person's clipboard.
+- The first audio in an empty project makes Logic (Smart Tempo) **change the project tempo to the
+  file's** (120 to 150). Later loops follow the project tempo: a 16-bar 140 BPM pad came in as 16 bars
+  at 150. One-shots keep their length.
+- Tracks area in Accessibility: group "Tracks contents" > AXLayoutArea "Track 2 “Name”" (1-based) >
+  AXLayoutItem per region (description = region name, frame = position and length). Ruler: AXLayoutArea
+  "Tracks time ruler" > AXValueIndicator "Playhead thumb", centered on the playhead. `place` turns
+  points into bars from one snapshot: the first region (at its bar) and the playhead parked a bar later.
+- Track > Delete Track asks "Delete Track and Regions?" in a **separate small window** (Cancel /
+  Delete), not a sheet: a click meant for it at window coordinates landed on the Tracks area instead.
+- `logic_tracks mute` reported "Something is covering Mute" and background AXPress on the header's Mute
+  did not take, while Logic was in the background; not solved.
+- The Track menu has "Convert Regions to New Sampler Track…": the likely way to make a one-shot playable
+  from MIDI (not yet tried; one-shots are placed as audio regions so far).
+- Running the installed `/usr/local/bin/LogicProMCP` from Claude's own shell (stdio, JSON-RPC) works with
+  Accessibility, so a new build can be tested before Claude is restarted. After `install.sh`, check the
+  install took: `strings /usr/local/bin/LogicProMCP | grep -c <new tool name>` (one run did not replace it).
 
 ## Mackie surface: facts learned on the real Logic (keep these)
 - Setup: Logic > Control Surfaces > Setup, one Mackie Control with Output and Input Port
