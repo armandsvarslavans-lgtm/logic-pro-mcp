@@ -160,6 +160,8 @@ struct SamplesDispatcher {
         // 1. The file, at the first bar: a new track.
         guard await goto(bars[0], router: router) else { return fail("Could not move the playhead to bar \(bars[0])") }
         guard let before = await snapshot(router: router) else { return fail(snapshotError) }
+        // A plug-in window with focus would take the paste; put the Tracks window in front.
+        _ = await router.route(operation: "window.focus_main")
         clipboard.putFile(path)
         guard await menu(["Edit", "Paste"], router: router) else { return fail("Logic did not take Edit > Paste") }
         guard let (afterFile, first) = await waitForNewRegion(since: before, router: router) else {

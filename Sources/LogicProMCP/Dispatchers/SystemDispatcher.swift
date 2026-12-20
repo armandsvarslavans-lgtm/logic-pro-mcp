@@ -143,6 +143,9 @@ struct SystemDispatcher {
                   set_output        -> { track: Int, output: String } — the strip's output slot, by menu name
 
                 Read state via resource: logic://mixer
+                  load_plugin       -> { track: Int, name: "Serum 2", slot?: "instrument"|1-15, close_window?: true }
+                                       — Click the slot, search Logic's plug-in menu for name, pick the first result, read the slot back
+                  plugins           -> { kind?: "instrument"|"effect"|"midi_effect"|"all", query? } — Installed Audio Units
                 """
 
         case "midi":

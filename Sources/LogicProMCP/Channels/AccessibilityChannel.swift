@@ -99,6 +99,8 @@ actor AccessibilityChannel: Channel {
             return await setStripIO(params: params, slot: .input)
         case "mixer.set_output":
             return await setStripIO(params: params, slot: .output)
+        case "mixer.load_plugin":
+            return await loadPlugin(params: params)
         case "mixer.toggle_eq":
             return .error("EQ toggle not yet implemented via AX")
         case "mixer.reset_strip":
@@ -123,6 +125,11 @@ actor AccessibilityChannel: Channel {
         // MARK: - Regions
         case "region.snapshot":
             return Self.arrangeSnapshot()
+        case "window.focus_main":
+            guard let window = AXLogicProElements.mainWindow() else { return .error("No Logic Pro project window") }
+            _ = AXHelpers.performAction(window, kAXRaiseAction)
+            _ = AXHelpers.setAttribute(window, kAXMainAttribute, kCFBooleanTrue)
+            return .success("Raised the project window")
         case "region.get_regions":
             return .error("Region reading not yet implemented via AX")
         case "region.select", "region.loop", "region.set_name", "region.move", "region.resize":
@@ -1421,7 +1428,7 @@ extension AccessibilityChannel {
     /// this call changed it (so the caller puts it back), after the Mixer has `rows` strips.
     /// The button reports no on/off value (Logic 13), so the Mixer pane's presence tells;
     /// the visible button has only a description, its hidden twin a title, so match the description.
-    private static func showMixer(_ shown: Bool, rows: Int) async -> Bool {
+    static func showMixer(_ shown: Bool, rows: Int) async -> Bool {
         guard (AXLogicProElements.getMixerArea() != nil) != shown,
               let window = AXLogicProElements.mainWindow(),
               let toolbar = AXHelpers.findChild(of: window, role: kAXToolbarRole),

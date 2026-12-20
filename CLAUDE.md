@@ -46,6 +46,10 @@ Accessibility (AX), AppleScript, CGEvent, CoreMIDI, OSC, and **MackieControl** (
 
 - **`logic_samples`**: index/search Splice's downloaded sounds by tempo, key and instrument; `place`
   pastes one at bars on a new track and reads every region back (see "Samples (Splice)" below).
+- **`logic_mixer load_plugin` / `plugins`**: puts any installed instrument or effect (Serum 2, Avenger,
+  FabFilter, Waves...) into a strip's instrument or insert slot by name, or removes one (`name: "none"`);
+  `plugins` lists installed Audio Units from macOS's component list. See "Plug-ins by name" below.
+
 - **`logic_project open_midi`**: writes notes to a Standard MIDI File (`MIDI/MIDIFile.swift`, pure,
   tests in `MIDIFileTests.swift`) or takes an existing `.mid`, hands it to Logic with
   `open -b com.apple.logic10` and reads back the tracks, the patch Logic chose and the tempo
@@ -108,6 +112,29 @@ Accessibility (AX), AppleScript, CGEvent, CoreMIDI, OSC, and **MackieControl** (
 - Running the installed `/usr/local/bin/LogicProMCP` from Claude's own shell (stdio, JSON-RPC) works with
   Accessibility, so a new build can be tested before Claude is restarted. After `install.sh`, check the
   install took: `strings /usr/local/bin/LogicProMCP | grep -c <new tool name>` (one run did not replace it).
+
+## Plug-ins by name in Mixer slots: facts learned (20 Dec 2026)
+- Code: `Accessibility/PluginSlots.swift` (pure, tests in `PluginSlotsTests.swift`),
+  `Channels/AccessibilityChannel+Plugins.swift`, `Accessibility/InstalledPlugins.swift`.
+- Strip elements (Mixer shown): "MIDI plug-in" button, then the instrument slot, then inserts top to bottom.
+  A filled slot is an AXGroup whose description is the plug-in name **cut to 10 characters** ("Splice Bri",
+  "VPS Avenge"), children bypass / open / list. An empty slot is an AXButton "audio plug-in". Between filled
+  slots Logic puts 1-point **"insert bar"** buttons with the same "Open plug-in menu" action: not slots
+  (counting them as slots made a repeat run insert a second plug-in). An emptied slot between filled ones
+  stays as a gap (numbers count it); empty slots at the end are dropped.
+- The slot menu opens **only for a real click** (CGEvent); AXPress is accepted and does nothing. The open
+  menu is **not in the Accessibility tree**, but it is a Logic window at **layer 101** in
+  `CGWindowListCopyWindowInfo`, so its frame is readable. Typing goes into its Search field; after a search
+  the menu is 43 points + 22 per result, first result centered 48 points below its top. A filled slot's
+  menu, unsearched: Search, current plug-in, "No Plug-in" (82 points below the top), Recent, categories.
+  Arrow keys and Return do not pick a search result; a click does. Clicking a result with a submenu (formats)
+  picks the default (stereo).
+- If another app comes to the front, Logic closes the menu and typed keys go to that app (once "Pro-Q 4"
+  went to Claude's window): `load_plugin` checks Logic is frontmost right before typing.
+- Logic opens the plug-in's window on load, sometimes seconds later (Avenger); `load_plugin` waits up to
+  3 s and closes it. `screencapture` from a scratch binary triggered a Screen Recording prompt: avoid.
+- Verified: Serum 2 and VPS Avenger 2 in Inst 1's instrument slot, FabFilter Pro-Q 4 in an insert, and
+  removal; every result compared all slots before and after.
 
 ## Mackie surface: facts learned on the real Logic (keep these)
 - Setup: Logic > Control Surfaces > Setup, one Mackie Control with Output and Input Port

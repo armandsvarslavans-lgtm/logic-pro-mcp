@@ -59,6 +59,7 @@ actor ChannelRouter {
         "mixer.set_send":             [.accessibility],
         "mixer.set_output":           [.accessibility],
         "mixer.set_input":            [.accessibility],
+        "mixer.load_plugin":          [.accessibility],
         "mixer.get_channel_strip":    [.accessibility],
         "mixer.set_master_volume":    [.accessibility],
         "mixer.set_output_volume":    [.accessibility],
@@ -133,6 +134,7 @@ actor ChannelRouter {
         // Regions
         "region.get_regions":         [.accessibility],
         "region.snapshot":            [.accessibility],
+        "window.focus_main":          [.accessibility],
         "region.select":              [.accessibility],
         "region.loop":                [.accessibility, .cgEvent],
         "region.set_name":            [.accessibility],

@@ -90,9 +90,35 @@ struct MixerDispatcher {
             )
             return CallTool.Result(content: [.text(result.message)], isError: !result.isSuccess)
 
+        case "load_plugin":
+            let track: Int
+            let name: String
+            switch InputValidation.int(params, keys: ["track", "index"], range: 0...999_999, label: "track") {
+            case .success(let parsed): track = parsed
+            case .failure(let message): return error(message)
+            }
+            switch InputValidation.string(params, keys: ["name", "plugin"], maxLength: 100, label: "name") {
+            case .success(let parsed): name = parsed
+            case .failure(let message): return error(message)
+            }
+            var slot = "instrument"
+            if let n = params["slot"]?.intValue { slot = String(n) } else if let text = params["slot"]?.stringValue { slot = text }
+            guard PluginSlots.Target(slot) != nil else { return error("slot must be \"instrument\" or an insert slot number 1-15") }
+            var routed = ["track": String(track), "name": name, "slot": slot]
+            if params["close_window"]?.boolValue == false { routed["close_window"] = "false" }
+            let result = await router.route(operation: "mixer.load_plugin", params: routed)
+            return CallTool.Result(content: [.text(result.message)], isError: !result.isSuccess)
+
+        case "plugins":
+            let kind = params["kind"]?.stringValue ?? "instrument"
+            guard let list = InstalledPlugins.list(kind: kind, matching: params["query"]?.stringValue) else {
+                return error("kind must be \"instrument\", \"effect\", \"midi_effect\" or \"all\"")
+            }
+            return CallTool.Result(content: [.text(list)], isError: false)
+
         default:
             return CallTool.Result(
-                content: [.text("Unknown mixer command: \(command). Available: set_volume, set_pan, set_master_volume, set_input, set_output")],
+                content: [.text("Unknown mixer command: \(command). Available: set_volume, set_pan, set_master_volume, set_input, set_output, load_plugin, plugins")],
                 isError: true
             )
         }

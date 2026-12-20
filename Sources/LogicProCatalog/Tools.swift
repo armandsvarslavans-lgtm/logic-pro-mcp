@@ -137,23 +137,28 @@ public enum LogicProTools {
         title: "Logic Pro mixer",
         description: """
             Set channel strip levels and routing in the open Logic Pro project: set_volume, set_pan, \
-            set_master_volume, set_input, set_output. Track indexes are 0-based, as in logic://tracks, and change when \
+            set_master_volume, set_input, set_output, load_plugin, plugins. load_plugin puts an instrument \
+            (e.g. "Serum 2") or effect into a strip's slot by name; plugins lists the installed Audio Units. Track indexes are 0-based, as in logic://tracks, and change when \
             tracks are added, removed or stacked, so re-read them before retrying. Values are \
             absolute, not relative. To read current levels and plug-ins, read the logic://mixer \
             resource.
             """,
         inputSchema: schema(
-            commands: ["set_volume", "set_pan", "set_master_volume", "set_input", "set_output"],
+            commands: ["set_volume", "set_pan", "set_master_volume", "set_input", "set_output", "load_plugin", "plugins"],
             params: """
                 set_volume: {track, db: -144 to 6} (Logic's dB readout) or {track, value: 0.0-1.0 of \
                 the fader's travel; 0.74 is 0 dB}. set_pan: {track, value: -1.0 left to 1.0 right}. \
                 set_master_volume: {db} or {value}. set_input: {track, input: 4 | "1-2" | "none"} picks \
                 the strip's input slot. set_output: {track, output: "Stereo Out"} picks the output slot \
                 by the name Logic shows in its menu. Needs Logic's Mixer open (press X). Each write is \
-                read back from Logic; the result says the level or slot Logic shows.
+                read back from Logic; the result says the level or slot Logic shows. load_plugin: {track, \
+                name: "Serum 2", slot?: "instrument" (default) | insert number 1-15, close_window?: true}: \
+                clicks the slot, searches Logic's plug-in menu for the name and picks the first result, \
+                then reads the slot back (opens the Mixer for it and brings Logic to the front; the mouse \
+                moves). plugins: {kind?: "instrument" (default) | "effect" | "midi_effect" | "all", query?}.
                 """
         ),
-        annotations: .init(destructiveHint: false, openWorldHint: false)
+        annotations: .init(destructiveHint: true, openWorldHint: false)
     )
 
     public static let midi = Tool(
