@@ -150,6 +150,19 @@ enum PluginSlots {
         max(0, Int(((menuHeight - 43) / 22).rounded()))
     }
 
+    /// A search result that has channel formats ("Compressor ▸ Stereo / Dual Mono") opens a second menu beside
+    /// it when the pointer rests on it, and a click on the result itself then loads nothing: pick the format.
+    /// 5 points of padding and 22-point rows (measured: 54 points tall with two rows); the first is the
+    /// format that fits the strip.
+    static func firstFormat(submenu: CGRect) -> CGPoint {
+        CGPoint(x: submenu.midX, y: submenu.minY + 16)
+    }
+
+    /// The format menu among Logic's open menus: the one that is not the plug-in menu itself.
+    static func submenu(of menu: CGRect, among open: [CGRect]) -> CGRect? {
+        open.first { $0 != menu && $0.minY >= menu.minY - 30 && ($0.maxX <= menu.minX + 30 || $0.minX >= menu.maxX - 30) }
+    }
+
     /// A filled slot's menu, before any search: search field, the current plug-in, then "No Plug-in"
     /// (measured 82 points below the menu's top).
     static func noPlugin(menu: CGRect) -> CGPoint {

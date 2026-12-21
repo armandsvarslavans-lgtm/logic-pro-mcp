@@ -119,6 +119,12 @@ struct SurfaceDispatcher {
                 case .failure(let message): return error(message)
                 }
             }
+            if command == "params", params["page"] != nil {
+                switch InputValidation.int(params, keys: ["page"], range: 1...64, label: "page") {
+                case .success(let parsed): routed["page"] = String(parsed)
+                case .failure(let message): return error(message)
+                }
+            }
             if command == "insert_plugin" {
                 switch InputValidation.string(params, keys: ["name", "plugin"], maxLength: 100, label: "name") {
                 case .success(let parsed): routed["name"] = parsed

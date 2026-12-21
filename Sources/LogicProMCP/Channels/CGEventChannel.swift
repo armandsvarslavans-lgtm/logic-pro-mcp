@@ -86,8 +86,6 @@ actor CGEventChannel: Channel {
         "nav.create_marker":          .cmdOption(39),   // (approximate)
         "nav.zoom_to_fit":            .key(6),          // Z
         "edit.join":                  .cmd(38),         // Cmd+J
-        "edit.quantize":              .key(44),         // Q (approximate)
-        "edit.bounce_in_place":       .cmdOption(11),   // (approximate)
 
         // Automation
         "automation.toggle_view":     .key(0),          // A

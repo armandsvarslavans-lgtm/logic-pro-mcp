@@ -104,7 +104,17 @@ extension AccessibilityChannel {
                 return .error("Logic's plug-in menu found nothing for '\(name)'. logic_mixer plugins lists the installed names.")
             }
             results = PluginSlots.resultRows(menuHeight: menu.height)
-            SyntheticInput.click(at: pick)
+            // Rest on the result first: nearly every plug-in has a format menu, and that is what to click.
+            SyntheticInput.move(to: pick)
+            var format: CGRect?
+            for _ in 0..<16 where format == nil {
+                try? await Task.sleep(for: .milliseconds(50))
+                format = PluginSlots.submenu(of: menu, among: Self.menuFrames())
+            }
+            guard Self.logicIsFrontmost() else {
+                return .error("Logic lost the front before a result could be picked; the \(label) is unchanged")
+            }
+            SyntheticInput.click(at: format.map(PluginSlots.firstFormat) ?? pick)
         }
 
         // Read back. A plug-in can take seconds to load.
@@ -184,17 +194,18 @@ extension AccessibilityChannel {
 
     /// The frame of Logic's open pop-up menu (a layer-101 window of Logic's), in the same coordinates as
     /// Accessibility frames; nil when none is open.
-    static func pluginMenuFrame() -> CGRect? {
+    static func pluginMenuFrame() -> CGRect? { menuFrames().first }
+
+    /// Every open menu of Logic's, front first (a submenu comes before the menu it belongs to).
+    static func menuFrames() -> [CGRect] {
         guard let logic = NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.logic10").first,
-              let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as? [[String: Any]] else { return nil }
-        for info in list where (info[kCGWindowOwnerPID as String] as? Int32) == logic.processIdentifier
-            && (info[kCGWindowLayer as String] as? Int) == PluginSlots.menuLayer {
-            if let bounds = info[kCGWindowBounds as String] as? NSDictionary,
-               let rect = CGRect(dictionaryRepresentation: bounds as CFDictionary) {
-                return rect
-            }
+              let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as? [[String: Any]] else { return [] }
+        return list.compactMap { info in
+            guard (info[kCGWindowOwnerPID as String] as? Int32) == logic.processIdentifier,
+                  (info[kCGWindowLayer as String] as? Int) == PluginSlots.menuLayer,
+                  let bounds = info[kCGWindowBounds as String] as? NSDictionary else { return nil }
+            return CGRect(dictionaryRepresentation: bounds as CFDictionary)
         }
-        return nil
     }
 
     private static func waitForMenu() async -> Bool {
@@ -221,9 +232,14 @@ extension AccessibilityChannel {
 
 /// Real mouse clicks and typing, for the few Logic controls that ignore Accessibility actions.
 enum SyntheticInput {
+    static func move(to point: CGPoint) {
+        CGEvent(mouseEventSource: CGEventSource(stateID: .hidSystemState), mouseType: .mouseMoved,
+                mouseCursorPosition: point, mouseButton: .left)?.post(tap: .cghidEventTap)
+    }
+
     static func click(at point: CGPoint) {
         let source = CGEventSource(stateID: .hidSystemState)
-        CGEvent(mouseEventSource: source, mouseType: .mouseMoved, mouseCursorPosition: point, mouseButton: .left)?.post(tap: .cghidEventTap)
+        move(to: point)
         usleep(200_000)
         for type in [CGEventType.leftMouseDown, .leftMouseUp] {
             CGEvent(mouseEventSource: source, mouseType: type, mouseCursorPosition: point, mouseButton: .left)?.post(tap: .cghidEventTap)

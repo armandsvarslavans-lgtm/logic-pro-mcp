@@ -171,6 +171,62 @@ enum MCU {
         return String(b[start..<end]).trimmingCharacters(in: .whitespaces)
     }
 
+    /// A plug-in name as Logic's list shows it while a slot's V-Pot is turned.
+    struct BrowsedPlugin: Equatable, Sendable {
+        /// Without the channel format: "Compressor", "RCompressor (s)"; "--" is the empty start of the list.
+        var name: String
+        /// "s/s", "m/s"...; nil when the row ended before it, so the name may be cut short too.
+        var format: String?
+
+        var label: String { format.map { "\(name) (\($0))" } ?? name }
+
+        /// Is this the plug-in asked for? A cut-off name matches by its start; a whole name must be whole,
+        /// or "Ozone 11" would do for "Ozone 11 Exciter". Waves lists mono and stereo versions apart
+        /// ("(m)", "(s)"): unless the name asked for says which, a mono one is no match on a stereo slot.
+        func matches(_ wanted: String) -> Bool {
+            let asked = BrowsedPlugin.parse(wanted).name
+            func letters(_ text: String) -> String { text.lowercased().filter { $0.isLetter || $0.isNumber } }
+            guard !letters(name).isEmpty, !letters(asked).isEmpty else { return false }
+            if letters(name) == letters(asked) { return true }
+            if format == nil { return letters(name).count >= 5 && letters(asked).hasPrefix(letters(name)) }
+            if asked.contains("(") { return false }
+            if name.hasSuffix("(m)"), format?.hasPrefix("s") == true { return false }
+            return MCU.plainName(name) == MCU.plainName(asked)
+        }
+
+        /// Cut at the channel format: what follows belongs to the next slots' cells.
+        static func parse(_ text: String) -> BrowsedPlugin {
+            guard let range = text.range(of: #"\([a-z0-9.]+/[a-z0-9.]+\)"#, options: .regularExpression) else {
+                return BrowsedPlugin(name: text.trimmingCharacters(in: .whitespaces), format: nil)
+            }
+            return BrowsedPlugin(name: text[..<range.lowerBound].trimmingCharacters(in: .whitespaces),
+                                 format: String(text[range].dropFirst().dropLast()))
+        }
+    }
+
+    /// What slot `strip` shows after a turn of its V-Pot. Logic writes the name from that strip's cell on, so
+    /// the text starts there: the cells to its left hold the other slots' plug-ins ("Cha EQ Compressor (s/s)").
+    static func browsedPlugin(from old: String, to new: String, strip: Int) -> BrowsedPlugin? {
+        let a = Array(old), b = Array(new), start = strip * 7
+        guard a.count == b.count, let first = b.indices.first(where: { a[$0] != b[$0] }) else { return nil }
+        guard first >= start else { return changedText(from: old, to: new).map(BrowsedPlugin.parse) }
+        var text = String(b[start...])
+        if let gap = text.range(of: "  ") { text = String(text[..<gap.lowerBound]) }
+        return BrowsedPlugin.parse(text)
+    }
+
+    /// "Page 2/6", which Logic writes over the parameter names for a moment after a page change.
+    static func page(in row: String) -> (page: Int, pages: Int)? {
+        guard let range = row.range(of: #"Page \d+/\d+"#, options: .regularExpression) else { return nil }
+        let numbers = row[range].dropFirst(5).split(separator: "/").compactMap { Int($0) }
+        return numbers.count == 2 ? (numbers[0], numbers[1]) : nil
+    }
+
+    /// Is a passing message ("Page 2/6", "Insert 1 "Channel EQ (s/s)"") standing over the names?
+    static func hasNotice(_ row: String) -> Bool {
+        row.range(of: #"Page \d+/\d+|Insert \d+ ""#, options: .regularExpression) != nil
+    }
+
     /// Could `shown` be Logic's short form of the track name `name`? Logic squeezes names into
     /// a 7-character cell by dropping spaces and letters, so the shown characters must appear in
     /// the name in the same order, starting with its first character.

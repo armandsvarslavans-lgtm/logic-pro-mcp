@@ -171,19 +171,22 @@ struct SystemDispatcher {
 
         case "edit":
             return """
-                logic_edit commands:
-                  undo              -> {} — Undo last action
-                  redo              -> {} — Redo last undone action
-                  cut               -> {} — Cut selection
-                  copy              -> {} — Copy selection
-                  paste             -> {} — Paste at playhead
-                  delete            -> {} — Delete selection
-                  select_all        -> {} — Select all
-                  split             -> {} — Split at playhead
-                  join              -> {} — Join selected regions
-                  quantize          -> { value: String } ("1/4", "1/8", "1/16")
-                  bounce_in_place   -> {} — Bounce selection to audio
-                  duplicate         -> {} — Duplicate selection
+                logic_edit commands. Which regions: { track: Int or tracks: [Int] | "all" } plus one of
+                at: position, bars: [from, to], name, all: true; without a track, Logic's selection.
+                Positions: 105 or "105.3" (bar.beat.division.tick).
+                  regions           -> which? — List regions with exact positions
+                  select            -> which | { none: true }
+                  split             -> { track, at: position or list } | {} at the playhead
+                  trim              -> which (one region), { start?, end? } — Cut it shorter
+                  move              -> which, { to: position }
+                  copy              -> which, { to?: position or list }
+                  delete, cut, join -> which
+                  quantize          -> which, { value: "1/16", "1/8T", "1/16 Swing C", "off" }
+                  bounce_in_place   -> which, { source?: mute|leave|delete, destination?: new|same, bounce_name?, bypass_effects? }
+                  undo, redo        -> { steps?: 1-30 }
+                  paste             -> {} — Logic's clipboard at the playhead
+                  select_all        -> {}
+                  duplicate         -> {} — Copy everything and paste it at the playhead
                 """
 
         case "navigate":

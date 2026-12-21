@@ -111,8 +111,6 @@ actor ChannelRouter {
         "edit.select_all":            [.cgEvent],
         "edit.split":                 [.cgEvent],
         "edit.join":                  [.cgEvent, .accessibility],
-        "edit.quantize":              [.cgEvent, .accessibility],
-        "edit.bounce_in_place":       [.cgEvent, .accessibility],
         "edit.normalize":             [.cgEvent, .accessibility],
 
         // Project — AppleScript for lifecycle, keyboard for save/bounce
@@ -139,6 +137,11 @@ actor ChannelRouter {
         "region.snapshot":            [.accessibility],
         "window.focus_tracks":        [.accessibility],
         "region.select":              [.accessibility],
+        "track.select_for_paste":     [.accessibility],
+        "region.split_notes":         [.accessibility],
+        "window.dialog":              [.accessibility],
+        "region.quantize":            [.accessibility],
+        "region.bounce_sheet":        [.accessibility],
         "region.loop":                [.accessibility, .cgEvent],
         "region.set_name":            [.accessibility],
         "region.move":                [.accessibility],

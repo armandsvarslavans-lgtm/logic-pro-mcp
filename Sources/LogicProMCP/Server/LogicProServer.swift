@@ -99,9 +99,12 @@ actor LogicProServer {
                 )
 
             case "logic_edit":
-                return await EditDispatcher.handle(
-                    command: command, params: cmdParams, router: router, cache: cache
-                )
+                // An edit selects regions and then acts on the selection: nothing else may touch it meanwhile.
+                return await trackGate.run(cancelled: cancelled) {
+                    await EditDispatcher.handle(
+                        command: command, params: cmdParams, router: router, cache: cache
+                    )
+                }
 
             case "logic_navigate":
                 return await NavigateDispatcher.handle(

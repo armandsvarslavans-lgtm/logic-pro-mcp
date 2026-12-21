@@ -198,19 +198,32 @@ public enum LogicProTools {
         name: "logic_edit",
         title: "Logic Pro editing",
         description: """
-            Run Logic Pro's edit commands on whatever is selected in the open project: undo, redo, \
-            cut, copy, paste, delete, select_all, split, join, quantize, bounce_in_place, duplicate. \
-            They act on the current selection and playhead, so select regions or tracks first \
-            (logic_tracks select). duplicate selects everything, copies it and pastes at the playhead. \
-            delete and cut remove the selection; undo reverses them.
+            Edit regions in the open Logic Pro project's Tracks area: regions lists them with exact \
+            positions, select picks them, and split, trim, move, copy, delete, cut, join, quantize and \
+            bounce_in_place change them; undo and redo name what they took back. Name the regions by \
+            track and position, or leave that out to act on what is selected in Logic. Every change is \
+            checked against Logic: the answer lists the regions that are gone and new, or says that \
+            nothing changed. Changes bring Logic to the front and move the playhead. paste puts Logic's \
+            clipboard at the playhead; duplicate puts one more copy of the regions right after them.
             """,
         inputSchema: schema(
             commands: [
-                "undo", "redo", "cut", "copy", "paste", "delete", "select_all", "split", "join",
-                "quantize", "bounce_in_place", "duplicate",
+                "regions", "select", "split", "trim", "move", "copy", "delete", "join", "quantize",
+                "bounce_in_place", "undo", "redo", "cut", "paste", "select_all", "duplicate",
             ],
             params: """
-                quantize: {value: "1/4", "1/8", "1/16" ...} (default "1/16"). Other commands take no params.
+                Which regions: {track: 0-based row as in logic://tracks, or tracks: [Int] | "all"} plus one \
+                of at: position or list (the region each falls in), bars: [from, to] (regions starting in \
+                that span), name: region name, all: true. Leave track out to use Logic's current selection. \
+                Positions are bars (105) or "bar.beat.division.tick" ("105.3"). regions: {} lists every \
+                track's count, {track, ...} its regions. select: which, or {none: true}. split: {track, at} \
+                splits there (no params: at the playhead), notes?: "split" (default)|"shorten"|"keep" for MIDI \
+                notes that sound across it. trim: which (one region) and start and/or end, \
+                inside the region. move: which and to: position. copy: which and to: position or list; \
+                without to it fills Logic's clipboard. quantize: which and value: "1/16" (default), "1/8T", \
+                "1/16 Swing C", "off"; MIDI regions, or audio with Flex on. bounce_in_place: which and \
+                source: "mute" (default)|"leave"|"delete", destination: "new" (default)|"same", bounce_name, \
+                bypass_effects: true. delete, cut, join, duplicate: which. undo, redo: {steps: 1-30}.
                 """
         ),
         annotations: .init(destructiveHint: true, openWorldHint: false)
@@ -330,8 +343,8 @@ public enum LogicProTools {
                 {indices: [Int] or track: Int, enabled: Bool (default true)}. pan: {track, value: -64 \
                 to 63}. volume: {track, value: 0.0-1.0 of the fader's travel}. plugins: {track} lists \
                 its 8 insert slots. insert_plugin: {track, slot: 1-8, name: as in Logic's plug-in list, \
-                e.g. "Compressor", "Channel EQ"} into an empty slot. params: {track, slot} lists the \
-                plug-in's parameters on its first page. set_param: {track, slot, param: name as Logic \
+                e.g. "Compressor", "Channel EQ"} into an empty slot. params: {track, slot, page?: 1} lists one page \
+                of the plug-in's parameters and says how many pages there are; set_param finds the page itself. set_param: {track, slot, param: name as Logic \
                 shows it, e.g. "Threshold", value: number in the parameter's own unit (dB, Hz, ms), or a \
                 word it shows such as "On"}; turns until Logic's display reads the value. automate: {track, \
                 param: "volume" (default)|"pan", points: [{bar: 9, beat?: 1, db: -20 or "-inf"}, {bar: 17, db: 0}] \

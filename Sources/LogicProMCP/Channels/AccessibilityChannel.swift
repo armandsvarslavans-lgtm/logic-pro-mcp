@@ -66,6 +66,8 @@ actor AccessibilityChannel: Channel {
         // MARK: - Track mutations
         case "track.select":
             return await selectTrack(params: params)
+        case "track.select_for_paste":
+            return await selectTrackForPaste(params: params)
         case "track.set_mute":
             return await setTrackToggle(params: params, button: "Mute", stateKey: "muted")
         case "track.set_solo":
@@ -139,8 +141,18 @@ actor AccessibilityChannel: Channel {
         case "window.focus_tracks":
             return await Self.focusTracksPane()
         case "region.get_regions":
-            return .error("Region reading not yet implemented via AX")
-        case "region.select", "region.loop", "region.set_name", "region.move", "region.resize":
+            return regionMap()
+        case "region.select":
+            return await setRegionSelection(params: params)
+        case "window.dialog":
+            return await Self.dialog(params: params)
+        case "region.split_notes":
+            return await Self.answerSplitNotes(params: params)
+        case "region.quantize":
+            return await Self.quantizeRegions(params: params)
+        case "region.bounce_sheet":
+            return await Self.bounceSheet(params: params)
+        case "region.loop", "region.set_name", "region.move", "region.resize":
             return .error("Region operations not yet implemented via AX")
 
         // MARK: - Plugins
@@ -293,6 +305,16 @@ actor AccessibilityChannel: Channel {
             return .error(failure)
         }
         return .success("{\"selected\":\(index)}")
+    }
+
+    /// Select one track, showing the Mixer for it when Logic wants that, and hiding it again.
+    private func selectTrackForPaste(params: [String: String]) async -> ChannelResult {
+        guard let index = params["index"].flatMap(Int.init) else { return .error("Missing 'index'") }
+        if Self.selectedRows() == [index] { return .success("Track \(index) is selected") }
+        let opened = await Self.showMixer(true, rows: AXLogicProElements.allTrackHeaders().count)
+        let failure = await selectTracks([index])
+        if opened { _ = await Self.showMixer(false, rows: 0) }
+        return failure.map { .error($0) } ?? .success("Selected track \(index)")
     }
 
     // MARK: - Selection, color, stacks
@@ -1437,19 +1459,24 @@ extension AccessibilityChannel {
     /// The button reports no on/off value (Logic 13), so the Mixer pane's presence tells;
     /// the visible button has only a description, its hidden twin a title, so match the description.
     static func showMixer(_ shown: Bool, rows: Int) async -> Bool {
-        guard (AXLogicProElements.getMixerArea() != nil) != shown,
-              let window = AXLogicProElements.mainWindow(),
-              let toolbar = AXHelpers.findChild(of: window, role: kAXToolbarRole),
-              let toggle = AXHelpers.findDescendant(of: toolbar, role: kAXCheckBoxRole, description: "Mixer", maxDepth: 3),
-              AXHelpers.performAction(toggle, kAXPressAction) else {
-            return false
+        guard (AXLogicProElements.getMixerArea() != nil) != shown else { return false }
+        // Logic can drop the press right after a menu or plug-in window closed (and the Mixer then stayed
+        // open), so what counts is the Mixer itself, with a second press if the first did nothing.
+        for _ in 0..<2 {
+            guard let window = AXLogicProElements.mainWindow(),
+                  let toolbar = AXHelpers.findChild(of: window, role: kAXToolbarRole),
+                  let toggle = AXHelpers.findDescendant(of: toolbar, role: kAXCheckBoxRole, description: "Mixer", maxDepth: 3) else {
+                return false
+            }
+            _ = AXHelpers.performAction(toggle, kAXPressAction)
+            for _ in 0..<40 {
+                let strips = AXLogicProElements.getMixerArea().map(AXHelpers.getChildren)
+                if shown ? (strips?.count ?? 0) >= rows : strips == nil { return true }
+                do { try await Task.sleep(for: .milliseconds(50)) } catch { return true }
+            }
+            if (AXLogicProElements.getMixerArea() != nil) == shown { return true }
         }
-        for _ in 0..<40 {
-            let strips = AXLogicProElements.getMixerArea().map(AXHelpers.getChildren)
-            if shown ? (strips?.count ?? 0) >= rows : strips == nil { return true }
-            do { try await Task.sleep(for: .milliseconds(50)) } catch { break }
-        }
-        return true
+        return false
     }
 }
 

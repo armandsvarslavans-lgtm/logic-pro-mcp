@@ -24,14 +24,16 @@ struct ArrangeSnapshot: Codable, Equatable, Sendable {
     var playheadX: Double?
     var lanes: [Lane]
 
-    /// "Track 2 “Hats”" -> (1, "Hats").
+    /// "Track 2 “Hats”" -> (1, "Hats"). A muted track reads "Track 2 “Hats”, mute".
     static func lane(fromDescription text: String) -> (index: Int, name: String)? {
         guard text.hasPrefix("Track ") else { return nil }
         let rest = text.dropFirst(6)
         let digits = rest.prefix(while: \.isNumber)
         guard let number = Int(digits), number > 0 else { return nil }
         var name = rest.dropFirst(digits.count).trimmingCharacters(in: .whitespaces)
-        if name.hasPrefix("“"), name.hasSuffix("”"), name.count >= 2 { name = String(name.dropFirst().dropLast()) }
+        if name.hasPrefix("“"), let close = name.lastIndex(of: "”"), close > name.startIndex {
+            name = String(name[name.index(after: name.startIndex)..<close])
+        }
         return (number - 1, name)
     }
 

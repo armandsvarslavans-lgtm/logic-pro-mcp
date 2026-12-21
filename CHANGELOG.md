@@ -2,7 +2,21 @@
 
 ## Unreleased
 
+### Added
+
+- `logic_edit` regions and select: list every region with its exact position, and pick regions by track and position, bar range or name. split, trim, move, copy, delete, cut, join, duplicate, quantize and bounce_in_place take the same target, and answer with the regions that are gone and new, read from Logic.
+- `logic_surface` params takes a `page`, for plug-ins with more than eight parameters.
+
+### Changed
+
+- `logic_edit` duplicate puts one more copy of the chosen regions right after them. It used to copy the whole song to the playhead.
+
 ### Fixed
+
+- `logic_edit` quantize and bounce_in_place pressed the wrong keys: quantize opened Go To Position. They now use Logic's inspector and its Bounce Regions in Place sheet.
+- `logic_mixer` load_plugin loads plug-ins that come in several channel formats, such as Channel EQ and Compressor. It clicked the search result, which only closed the menu.
+- `logic_surface` insert_plugin finds the plug-in for the second and later slots.
+- `logic_surface` set_param reaches parameters past the first eight.
 
 - `logic_tracks` mute, solo and arm set the state you ask for. They used to toggle it, so "unmute track 3" could mute it. If the current state can't be read, they return an error instead of guessing. (#39)
 - `install.sh` piped through `curl | bash` always takes the checksummed release download. It used to fall back to the parent of the current folder and could build and `sudo install` whatever Swift package was there. (#40)

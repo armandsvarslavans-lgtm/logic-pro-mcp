@@ -97,4 +97,14 @@ final class PluginSlotsTests: XCTestCase {
         XCTAssertNil(PluginSlots.firstResult(menu: CGRect(x: 0, y: 0, width: 230, height: 40)))
         XCTAssertEqual(PluginSlots.noPlugin(menu: CGRect(x: 213, y: 819, width: 230, height: 615)).y, 901)
     }
+
+    /// The Stereo / Dual Mono menu that opens beside a search result.
+    func testFormatMenu() {
+        let menu = CGRect(x: 600, y: 900, width: 256, height: 285)
+        let right = CGRect(x: 850, y: 940, width: 120, height: 54), left = CGRect(x: 486, y: 940, width: 120, height: 54)
+        XCTAssertNil(PluginSlots.submenu(of: menu, among: [menu]))
+        XCTAssertEqual(PluginSlots.submenu(of: menu, among: [menu, right]), right)
+        XCTAssertEqual(PluginSlots.submenu(of: menu, among: [left, menu]), left)
+        XCTAssertEqual(PluginSlots.firstFormat(submenu: right), CGPoint(x: 910, y: 956))
+    }
 }

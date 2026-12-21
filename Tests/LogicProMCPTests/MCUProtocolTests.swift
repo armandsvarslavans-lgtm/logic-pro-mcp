@@ -143,4 +143,33 @@ final class MCUProtocolTests: XCTestCase {
         _ = state.apply([0xB0, 0x40, 0x31])  // rightmost digit "1"
         XCTAssertTrue(state.timecode.hasSuffix("1"))
     }
+
+    /// The name starts at the slot's own cell; the first slot's label stays in front of it.
+    func testBrowsedPluginInSecondSlot() {
+        let old = "Cha EQ --     --     --     --     --     --     --     "
+        let new = "Cha EQ Compressor (s/s)     --     --     --     --     "
+        let shown = MCU.browsedPlugin(from: old, to: new, strip: 1)
+        XCTAssertEqual(shown, .init(name: "Compressor", format: "s/s"))
+        XCTAssertEqual(shown?.matches("Compressor"), true)
+        XCTAssertEqual(shown?.matches("Channel EQ"), false)
+        XCTAssertNil(MCU.browsedPlugin(from: old, to: old, strip: 1))
+    }
+
+    func testBrowsedPluginMatches() {
+        func shown(_ text: String) -> MCU.BrowsedPlugin { .parse(text) }
+        XCTAssertFalse(shown("Ozone 11 (s/s)").matches("Ozone 11 Exciter"))
+        XCTAssertTrue(shown("Ozone 11 Excit").matches("Ozone 11 Exciter"), "cut off at the end of the row")
+        XCTAssertFalse(shown("RCompressor (m) (s/s)").matches("RCompressor"))
+        XCTAssertTrue(shown("RCompressor (s) (s/s)").matches("RCompressor"))
+        XCTAssertFalse(shown("--").matches("Compressor"))
+    }
+
+    func testPageNotice() {
+        let page = MCU.page(in: "Page 2/6                                                ")
+        XCTAssertEqual(page?.page, 2)
+        XCTAssertEqual(page?.pages, 6)
+        XCTAssertNil(MCU.page(in: "Gain   Freq   Q      "))
+        XCTAssertTrue(MCU.hasNotice("Insert 1 \"Channel EQ (s/s)\"                            "))
+        XCTAssertFalse(MCU.hasNotice("LoCutF LoCutS LoShGa "))
+    }
 }

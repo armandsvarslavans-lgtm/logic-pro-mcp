@@ -24,6 +24,10 @@ actor MackieChannel: Channel {
     private static let lockPath = FileManager.default.temporaryDirectory
         .appendingPathComponent("LogicProMCP-mackie.lock").path
 
+    /// The page of plug-in parameters on the display, and how many there are (Logic's "Page 2/6").
+    private var pageShown = 1
+    private var pageCount = 1
+
     func start() async throws {}
 
     /// Open the surface port if this process may own it. Returns an error message otherwise.
@@ -172,13 +176,22 @@ actor MackieChannel: Channel {
             if case .failed(let message) = await openParams(track: track, slot: slot, names: Self.names(params)) {
                 return .error(message)
             }
+            let wanted = params["page"].flatMap(Int.init) ?? 1
+            guard (1...pageCount).contains(wanted) else {
+                return .error("The plug-in in slot \(slot) of track \(track) has \(pageCount) page(s) of parameters")
+            }
+            while pageShown < wanted {
+                let before = pageShown
+                guard let now = await turnPage("right"), now.page > before else {
+                    return .error("Logic stayed on page \(before) of the plug-in's parameters")
+                }
+            }
             let page = Self.paramPage(await surface.state)
             return .success(Self.json([
-                "track": track, "slot": slot,
+                "track": track, "slot": slot, "page": pageShown, "pages": pageCount,
                 "params": page.map { entry -> [String: Any] in
                     ["strip": entry.strip + 1, "name": entry.name, "value": entry.value]
                 },
-                "note": "One page of up to eight; set_param pages on by itself",
             ]))
 
         case "surface.set_param":
@@ -213,11 +226,16 @@ actor MackieChannel: Channel {
             }
         }
         guard let plugin = MCU.buttons["plugin"] else { return .failed("No plug-in button") }
+        @Sendable func showsSlots(_ state: MCUSurfaceState) -> Bool {
+            state.assignment.hasPrefix("PL") && state.cell(row: 0, strip: 0).hasPrefix("Ins")
+        }
         for _ in 0..<4 {
             let state = await surface.state
-            if state.assignment.hasPrefix("PL"), state.cell(row: 0, strip: 0).hasPrefix("Ins") { return .strip(0) }
+            if showsSlots(state) { return .strip(0) }
             await surface.press(plugin)
-            _ = await surface.waitForDisplay(after: state.lcdRevision)
+            // Pressing again too early would go past the slot view.
+            _ = await surface.waitFor(.milliseconds(800), { showsSlots($0) })
+            _ = await surface.waitForDisplay(after: await surface.state.lcdRevision, timeout: .milliseconds(150))
         }
         let state = await surface.state
         return .failed("Logic did not show the insert slots of track \(track); the display reads \"\(state.row(0))\"")
@@ -233,10 +251,20 @@ actor MackieChannel: Channel {
             return .failed("Slot \(slot) of track \(track) is empty")
         }
         await surface.press(MCU.StripButton.vpot.note(strip: strip))
-        _ = await surface.waitForDisplay(after: state.lcdRevision)
-        let opened = await surface.state
-        guard !opened.cell(row: 0, strip: 0).hasPrefix("Ins") else {
+        // Logic may write the values well before the names, so the slot view's "Ins1Pl" can still stand there
+        // after the display has changed and gone quiet. (Its message Insert 1 "Channel EQ (s/s)" starts with
+        // "Ins" too and passes by itself.) Wait for the names themselves.
+        guard await surface.waitFor(.seconds(5), { !$0.row(0).hasPrefix("Ins") }) else {
             return .failed("Logic did not open \(plugin) in slot \(slot) for editing")
+        }
+        // Logic comes back to the page last shown, so go to the first one.
+        await waitOutNotice()
+        pageShown = 1
+        pageCount = 1
+        for _ in 0..<64 {
+            guard let now = await turnPage("left") else { break }
+            pageCount = now.pages
+            if now.page <= 1 { break }
         }
         return .strip(strip)
     }
@@ -267,26 +295,28 @@ actor MackieChannel: Channel {
             let before = await surface.state
             await surface.turn(strip: strip, ticks: 1)
             guard await surface.waitForRow(1, changedFrom: before.row(1), timeout: .milliseconds(700)),
-                  let shown = MCU.changedText(from: before.row(1), to: await surface.state.row(1)),
-                  !shown.isEmpty else {
+                  let shown = MCU.browsedPlugin(from: before.row(1), to: await surface.state.row(1), strip: strip),
+                  !shown.name.isEmpty else {
                 quiet += 1
                 if quiet >= 4 { break }
                 continue
             }
             quiet = 0
-            if shown == "--" { break }  // back at the start of the list
-            repeats = shown == offered.last ? repeats + 1 : 0
+            if shown.name == "--" { break }  // back at the start of the list
+            repeats = shown.label == offered.last ? repeats + 1 : 0
             if repeats >= 4 { break }
-            if repeats == 0 { offered.append(shown) }
-            if MCU.sameName(shown, name) {
+            if repeats == 0 { offered.append(shown.label) }
+            if shown.matches(name) {
                 let pushed = await surface.state.lcdRevision
                 await surface.press(MCU.StripButton.vpot.note(strip: strip))
                 _ = await surface.waitForDisplay(after: pushed)
+                // Pushing can open the new plug-in's parameters at once; read the slot in the slot view.
+                if case .failed(let message) = await openSlots(track: track, names: names) { return .error(message) }
                 let now = await surface.state.cell(row: 1, strip: strip)
                 guard !now.isEmpty, now != "--" else {
-                    return .error("Chose \(shown) for slot \(slot) of track \(track), but the slot still shows \"\(now)\"")
+                    return .error("Chose \(shown.label) for slot \(slot) of track \(track), but the slot still shows \"\(now)\"")
                 }
-                return .success(Self.json(["track": track, "slot": slot, "plugin": shown, "shown": now]))
+                return .success(Self.json(["track": track, "slot": slot, "plugin": shown.label, "shown": now]))
             }
         }
         // Leave the slot empty again: the list starts at "--".
@@ -296,18 +326,19 @@ actor MackieChannel: Channel {
             await surface.turn(strip: strip, ticks: -63)
             _ = await surface.waitForRow(1, changedFrom: before, timeout: .milliseconds(500))
         }
-        return .error("Logic's plug-in list has nothing named \(name). It offered: \(offered.joined(separator: ", "))")
+        // The list runs to hundreds of names: show only those that share a word with the one asked for.
+        let words = name.lowercased().split { !$0.isLetter && !$0.isNumber }.filter { $0.count >= 3 }
+        let near = offered.filter { item in words.contains { item.lowercased().contains($0) } }
+        return .error("Logic's plug-in list (\(offered.count) names) has nothing named \(name)."
+            + (near.isEmpty ? "" : " Similar: \(near.prefix(20).joined(separator: ", "))"))
     }
 
     private func setParam(track: Int, slot: Int, parameter: String, value: String, names: [String]) async -> ChannelResult {
         if case .failed(let message) = await openParams(track: track, slot: slot, names: names) { return .error(message) }
         var seen: [String] = []
-        var pager: String?
-        for _ in 0..<16 {
-            let state = await surface.state
-            let page = Self.paramPage(state)
-            let fresh = page.map(\.name).filter { !seen.contains($0) }
-            seen.append(contentsOf: fresh)
+        for _ in 0..<64 {
+            let page = Self.paramPage(await surface.state)
+            seen.append(contentsOf: page.map(\.name).filter { !seen.contains($0) })
             switch MCU.matchName(parameter, among: page.map(\.name)) {
             case .ambiguous(let names):
                 return .error("\(parameter) could be any of \(names.joined(separator: ", ")) on this plug-in; give the name as shown")
@@ -321,26 +352,30 @@ actor MackieChannel: Channel {
                 }
                 return await setVPotText(strip: match.strip, target: value, label: label)
             }
-            // Next page. Which button pages parameters is found by trying; one that leaves the
-            // editor (the slot view comes back) ends the search.
-            var moved = false
-            let buttons = pager.map { [$0] } ?? ["channel_right", "down", "right"]
-            for button in buttons {
-                guard let note = MCU.buttons[button] else { continue }
-                let before = await surface.state
-                await surface.press(note)
-                _ = await surface.waitForDisplay(after: before.lcdRevision, timeout: .milliseconds(500))
-                let after = await surface.state
-                if after.cell(row: 0, strip: 0).hasPrefix("Ins") { break }
-                if after.row(0) != before.row(0) {
-                    pager = button
-                    moved = true
-                    break
-                }
-            }
-            if !moved { break }
+            let before = pageShown
+            guard let next = await turnPage("right"), next.page > before else { break }
         }
         return .error("The plug-in in slot \(slot) of track \(track) has no parameter named \(parameter). Parameters seen: \(seen.joined(separator: ", "))")
+    }
+
+    /// Change the page of parameters: the cursor buttons left and right do it (up and down go to the next
+    /// insert slot, channel_right and bank_right do nothing useful here). Logic answers with "Page 2/6"
+    /// over the names, also when there is no further page; wait for it, then for the names to come back.
+    private func turnPage(_ button: String) async -> (page: Int, pages: Int)? {
+        guard let note = MCU.buttons[button] else { return nil }
+        let revision = await surface.state.lcdRevision
+        await surface.press(note)
+        guard await surface.waitFor(.milliseconds(1200), { $0.lcdRevision != revision && MCU.page(in: $0.row(0)) != nil }) else { return nil }
+        _ = await surface.waitForDisplay(after: revision)
+        guard let shown = MCU.page(in: await surface.state.row(0)) else { return nil }
+        pageShown = shown.page
+        await waitOutNotice()
+        return shown
+    }
+
+    private func waitOutNotice() async {
+        _ = await surface.waitFor(.seconds(5)) { !MCU.hasNotice($0.row(0)) }
+        _ = await surface.waitForDisplay(after: await surface.state.lcdRevision, timeout: .milliseconds(120))
     }
 
     /// For parameters shown as words (On/Off, a mode name): turn until the cell reads `target`.
@@ -450,9 +485,20 @@ actor MackieChannel: Channel {
                 stuck += 1
             }
         }
+        // The search ends on whichever side of the target it last stepped to; go back to the closest value seen.
+        for _ in 0..<6 {
+            guard let closest, let current = MCU.number(in: await surface.state.cell(row: 1, strip: strip)),
+                  abs(target - current) > closest.distance + 1e-9 else { break }
+            let before = await surface.state.row(1)
+            await surface.turn(strip: strip, ticks: closest.value > current ? 1 : -1)
+            _ = await surface.waitForRow(1, changedFrom: before, timeout: .milliseconds(500))
+        }
         let shown = await surface.state.cell(row: 1, strip: strip)
+        guard let value = MCU.number(in: shown) else {
+            return .error("\(label) shows \"\(shown)\" under its V-Pot, which is not a number")
+        }
         return .success(Self.json([
-            "target": label, "value": closest?.value ?? 0, "shown": shown, "exact": false,
+            "target": label, "value": value, "shown": shown, "exact": false,
             "note": "Logic's steps do not land exactly on \(target); this is the closest it showed",
         ]))
     }

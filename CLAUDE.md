@@ -135,7 +135,8 @@ Accessibility (AX), AppleScript, CGEvent, CoreMIDI, OSC, and **MackieControl** (
   the menu is 43 points + 22 per result, first result centered 48 points below its top. A filled slot's
   menu, unsearched: Search, current plug-in, "No Plug-in" (82 points below the top), Recent, categories.
   Arrow keys and Return do not pick a search result; a click does. Clicking a result with a submenu (formats)
-  picks the default (stereo).
+  closes the menu and loads **nothing** (Channel EQ, Compressor): resting the pointer on it opens a second layer-101
+  window (Stereo / Dual Mono) after 0.2-0.3 s, and its first row has to be clicked.
 - If another app comes to the front, Logic closes the menu and typed keys go to that app (once "Pro-Q 4"
   went to Claude's window): `load_plugin` checks Logic is frontmost right before typing.
 - Logic opens the plug-in's window on load, sometimes seconds later (Avenger); `load_plugin` waits up to
@@ -203,7 +204,37 @@ Accessibility (AX), AppleScript, CGEvent, CoreMIDI, OSC, and **MackieControl** (
 - Mix > Show Automation toggles the view; its title does not change. Mix > Delete Automation > "... on Selected Tracks".
 - Testing a build that uses the surface needs the port: the server copy that first used `logic_surface` holds it.
 
+## Region editing: facts learned (20 Dec 2026)
+- `logic_edit` (`Dispatchers/EditDispatcher.swift`, `Channels/AccessibilityChannel+Regions.swift`, pure part
+  `Regions/RegionMap.swift`, tests in `RegionMapTests.swift`). Every change: select exactly the regions, bring Logic to
+  the front, focus the Tracks area, use the Edit menu, compare all regions before and after.
+- A region's **AXHelp** gives its position to the tick ("Region starts at 47 bars 2 beats  and ends at 51 bars , Audio
+  region. ..."; parts equal to 1 are left out, MIDI regions have chord names in between). A muted region's description ends
+  in ", muted"; a muted track's lane reads "Track 2 “Hats”, mute". **AXSelected** can be set, in the background and for
+  several regions. 351 regions read in about 0.04 s. Tracks inside a closed stack are not in the tree, so Logic's track
+  number is not the row index.
+- The **Edit menu belongs to the focused pane** and is a short generic list while Logic is in the background. With the
+  Mixer focused, Delete means channel strips. With a dialog open, Undo acts on something else (it took back a plug-in
+  preset), so every command refuses while a dialog is up. "Undo X" titles lag up to 2 s: read until they hold still.
+- Edit > Paste goes to the **selected track**; selecting a track also selects its regions.
+- A closed stack's **folder region** cannot be selected or deselected through Accessibility, only with Edit > Select.
+  Copying and pasting a whole song left a second folder entry in the tree after Undo; it went away after Deselect All.
+  No command touches folder regions. Edit > Repeat > Once is what `duplicate` uses.
+- Splitting a MIDI region under a sounding note asks "Notes Crossing Split Point" (a small modal window: Keep, Shorten,
+  Split, OK, Cancel); split answers it (`notes`, default "split").
+- Region quantize is in the inspector: AXButton "Quantize, 1/16 Note" in the Region part; AXPress opens an AXMenu that
+  **is** in the tree. The menu also accepts a value for audio with Flex off; whether that moves anything was not checked.
+- Bounce Regions in Place opens an AXSheet on the main window. Undo takes back the track, but its audio file stays in
+  `Media/Audio Files` (Join's too).
+- Edit > Undo History... lists every step with its time in a readable table.
+
 ## Mackie surface: facts learned on the real Logic (keep these)
+- In plug-in edit, cursor **left/right** change the parameter page (Logic shows "Page 2/6" over the names for a moment);
+  **up/down** go to the next insert slot; channel_right does nothing. Channel EQ has 6 pages.
+- When a plug-in opens, the display can change and go quiet while the slot view's names ("Ins1Pl") still stand: wait for
+  the names to go, not for any change. Logic reopens the page last shown, and may leave a plug-in window open.
+- While a slot's V-Pot is turned, Logic writes the list name from that slot's cell on, so the first slot's label stays in
+  front of it ("Cha EQ Compressor (s/s)").
 - Setup: Logic > Control Surfaces > Setup, one Mackie Control with Output and Input Port
   "LogicProMCP Mackie". **Only one Mackie Control**: several side by side form one wide
   surface, Logic then will not bank this one and tracks past 8 are unreachable.
@@ -237,12 +268,13 @@ Accessibility (AX), AppleScript, CGEvent, CoreMIDI, OSC, and **MackieControl** (
   further on; Expander/Microphaser/Phaser/SilverVerb also appear).
 
 ## Open items
-1. **insert_plugin scan** stopped early on the real list; latest fix (`ca93b61`) keeps going past
-   dropped turns and repeated names. Tested 15 Dec 2026: inserted "Compressor (m/m)" on Kick In slot 1.
-2. **Parameter paging** past 8 parameters is untested; `set_param` tries channel_right, down,
-   right and keeps the one that changes the page. Note: bank_right in plug-in edit banked the
-   tracks instead. Threshold is on page 1 (set to -18 dB and verified, 15 Dec 2026), so paging is still untested;
-   try a page-2 Compressor parameter such as Knee.
+1. Without the Accessibility grant (every install drops it) the server reads no track names, and `logic_surface`
+   commands with a track then say "Track 15 does not exist; Logic has 1 tracks". Misleading, not fixed: check
+   `logic_system permissions` first. Plug-in edit itself was run in Logic 21 Dec 2026: 17 of 17 opens in two slots worked
+   (about 11 s each), and `set_param` reported what the knob showed. Frequency steps are not a fixed grid: LoCutF 80 landed
+   on 81.5 from below and 78.0 from above.
+2. To test a surface build without installing it: restart Claude and run the scratch build **before** any installed
+   `logic_surface` command, which would take the port.
 3. Fader scale: measured 20 Dec 2026 (`MCUFaderScale`; 0 dB = 0.7595 of travel, +6 dB = 0.906). `volume` still takes travel.
 4. `open_midi` works end to end on Logic 13 (15 Dec 2026, build `a0d8217`): 4 tracks renamed Keys/Bass/
    Flute/Drums, patches Studio Grand / Simple Foundation / Mellotron Flute (program 73) / SoCal, tempo 100,
