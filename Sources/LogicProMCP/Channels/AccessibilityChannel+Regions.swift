@@ -8,11 +8,33 @@ extension AccessibilityChannel {
         guard let window = AXLogicProElements.mainWindow(),
               let contents = AXHelpers.findDescendant(of: window, role: kAXGroupRole, description: "Tracks contents", maxDepth: 9)
         else { return nil }
+        let headers = trackHeaderRows(in: window)
         return AXHelpers.getChildren(contents).compactMap { area in
-            guard AXHelpers.getRole(area) == "AXLayoutArea",
-                  let parsed = ArrangeSnapshot.lane(fromDescription: AXHelpers.getDescription(area) ?? "") else { return nil }
-            return (parsed.name, AXHelpers.getChildren(area).filter { AXHelpers.getRole($0) == "AXLayoutItem" })
+            guard AXHelpers.getRole(area) == "AXLayoutArea", let name = laneIdentity(area, headers: headers)?.name else { return nil }
+            return (name, AXHelpers.getChildren(area).filter { AXHelpers.getRole($0) == "AXLayoutItem" })
         }
+    }
+
+    /// The track header rows with their frames, 0-based Logic track numbers and names.
+    static func trackHeaderRows(in window: AXUIElement) -> [(frame: CGRect, index: Int, name: String)] {
+        guard let area = AXLogicProElements.getTrackHeaders(in: window) else { return [] }
+        return AXHelpers.getChildren(area).compactMap { row in
+            guard let frame = AXHelpers.frame(row),
+                  let parsed = ArrangeSnapshot.lane(fromDescription: AXHelpers.getDescription(row) ?? "") else { return nil }
+            return (frame, parsed.index, parsed.name)
+        }
+    }
+
+    /// Which track a lane of the Tracks area belongs to. Logic can give a lane the description of another track
+    /// (seen 22 Dec 2026: from an open folder stack down, every lane carried the name of the track six rows below
+    /// it, while its frame and its regions belonged to the row at that height). The header rows' frames stay right,
+    /// so a lane is named by the header at its height; its own description is used only when no header lines up.
+    static func laneIdentity(_ area: AXUIElement, headers: [(frame: CGRect, index: Int, name: String)]) -> (index: Int, name: String)? {
+        if let lane = AXHelpers.frame(area),
+           let row = headers.first(where: { abs($0.frame.minY - lane.minY) < 2 && abs($0.frame.maxY - lane.maxY) < 2 }) {
+            return (row.index, row.name)
+        }
+        return ArrangeSnapshot.lane(fromDescription: AXHelpers.getDescription(area) ?? "")
     }
 
     static func readRegions() -> RegionMap? {

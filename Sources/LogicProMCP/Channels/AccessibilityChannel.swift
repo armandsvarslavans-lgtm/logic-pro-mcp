@@ -1527,8 +1527,9 @@ extension AccessibilityChannel {
         else { return .error("Cannot find the Tracks area (\"Tracks contents\") in Logic's window") }
 
         var lanes: [ArrangeSnapshot.Lane] = []
+        let headers = trackHeaderRows(in: window)
         for area in AXHelpers.getChildren(contents) where AXHelpers.getRole(area) == "AXLayoutArea" {
-            guard let parsed = ArrangeSnapshot.lane(fromDescription: AXHelpers.getDescription(area) ?? "") else { continue }
+            guard let parsed = laneIdentity(area, headers: headers) else { continue }
             let regions = AXHelpers.getChildren(area).compactMap { item -> ArrangeSnapshot.Region? in
                 guard AXHelpers.getRole(item) == "AXLayoutItem", let frame = AXHelpers.frame(item) else { return nil }
                 return .init(name: AXHelpers.getDescription(item) ?? "", x: frame.minX, width: frame.width)

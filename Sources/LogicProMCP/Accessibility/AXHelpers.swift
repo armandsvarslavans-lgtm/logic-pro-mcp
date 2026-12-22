@@ -29,13 +29,30 @@ enum AXHelpers {
     /// Get the children of an AX element.
     static func getChildren(_ element: AXUIElement) -> [AXUIElement] {
         guard let children: CFArray = getAttribute(element, kAXChildrenAttribute) else {
-            return []
+            return childrenOneByOne(element)
         }
         var result: [AXUIElement] = []
         for i in 0..<CFArrayGetCount(children) {
             let ptr = CFArrayGetValueAtIndex(children, i)
             let child = unsafeBitCast(ptr, to: AXUIElement.self)
             result.append(child)
+        }
+        return result
+    }
+
+    /// Logic sometimes fails the whole AXChildren list (-25200) because a few children cannot be made
+    /// (seen 22 Dec 2026 on the Tracks contents group: lanes of an open folder stack failed, the rest read
+    /// fine). It still gives the count and single children, so read them one at a time and skip the failures.
+    private static func childrenOneByOne(_ element: AXUIElement) -> [AXUIElement] {
+        var count: CFIndex = 0
+        guard AXUIElementGetAttributeValueCount(element, kAXChildrenAttribute as CFString, &count) == .success,
+              count > 0 else { return [] }
+        var result: [AXUIElement] = []
+        for i in 0..<count {
+            var one: CFArray?
+            guard AXUIElementCopyAttributeValues(element, kAXChildrenAttribute as CFString, i, 1, &one) == .success,
+                  let one, CFArrayGetCount(one) == 1 else { continue }
+            result.append(unsafeBitCast(CFArrayGetValueAtIndex(one, 0), to: AXUIElement.self))
         }
         return result
     }

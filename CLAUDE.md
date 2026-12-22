@@ -228,6 +228,26 @@ Accessibility (AX), AppleScript, CGEvent, CoreMIDI, OSC, and **MackieControl** (
   `Media/Audio Files` (Join's too).
 - Edit > Undo History... lists every step with its time in a readable table.
 
+## Quantize, lanes, MIDI paste: facts learned (22 Dec 2026, project serfojam0812)
+- **Tracks contents can be broken in Accessibility**: AXChildren of the "Tracks contents" group failed (-25200) while
+  `AXUIElementGetAttributeValueCount` said 35 and single children read fine (6 lanes of an open folder stack failed).
+  And from there down every lane's *description* named the track six rows below, while its frame and regions belonged
+  to the header row at the same height. Fixed: `AXHelpers.getChildren` falls back to one-by-one, and lanes are named by
+  the header row with the same frame (`laneIdentity`, used by logic_edit and the samples snapshot).
+- Region inspector (Logic 13): **Q-Algorithm** Classic / **Smart Quantize** (MIDI only), Quantize values incl. mixed
+  grids ("1/16 & 1/16 Triplet"), Q-Swing, and under the second "More" Q-Strength/Q-Range/Q-AntiFlam/Q-Velocity/Q-Length
+  (AXIncrementor, AXIncrement/AXDecrement work). Audio: Track inspector "Flex Mode" (AXMenu in the tree: Flex Time -
+  Polyphonic etc.) turns Flex on and ticks the regions' Flex box; then Quantize appears for audio.
+- Logic's own instruments (Drum Kit Designer) are not in macOS's AU list; the slot menu finds them, with a Stereo /
+  Multi-Output submenu. `load_plugin` refuses when track names repeat (two "Brit and Clean").
+- **Edit > Paste of a .mid file URL** imports it ("Also import tempo information?" No / Import Tempo / Cancel) onto the
+  track **under the mouse pointer**, not the selected one, and with Drag mode "No Overlap" it **deletes the regions it
+  covers** there (Drum Synth Kit lost 7; Undo brought them back). Park the pointer over an empty track first.
+- Rename needs the track selected (a header click); the Event List (Window > Open Event List) is an AXTable with
+  position, pitch number and length per note, but only rows drawn on screen carry text.
+- The selected track's channel strip in the inspector has the "volume fader" AXSlider (AXIncrement/AXDecrement) and the
+  level in the AXTitle of "volume fader level" ("volume fader level, -12,0 dB"), usable without the Mixer.
+
 ## Mackie surface: facts learned on the real Logic (keep these)
 - In plug-in edit, cursor **left/right** change the parameter page (Logic shows "Page 2/6" over the names for a moment);
   **up/down** go to the next insert slot; channel_right does nothing. Channel EQ has 6 pages.
